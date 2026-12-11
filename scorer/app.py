@@ -11,18 +11,23 @@ import base64
 import binascii
 import json
 import os
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MODEL_ID = os.getenv("VISION_MODEL_ID", "facebook/dinov2-small")
 RANKER_PATH = Path(os.getenv("RANKER_PATH", "scorer/models/ranker.json"))
+SCORER_API_KEY = os.getenv("SCORER_API_KEY", "")
+APP_ENV = os.getenv("APP_ENV", "development").lower()
+if APP_ENV == "production" and not SCORER_API_KEY:
+    raise RuntimeError("SCORER_API_KEY is required in production.")
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_IMAGE_PIXELS = 16_000_000
 FEATURES = ("semantic", "edge", "shape", "composition", "color")
@@ -245,7 +250,9 @@ def health():
 
 
 @app.post("/score")
-def score(payload: ScoreRequest):
+def score(payload: ScoreRequest, x_api_key: str | None = Header(default=None)):
+    if SCORER_API_KEY and not secrets.compare_digest(x_api_key or '', SCORER_API_KEY):
+        raise HTTPException(status_code=401, detail='غير مصرح.')
     reference = decode_image(payload.reference_png_base64)
     drawing = decode_image(payload.drawing_png_base64)
     try:
