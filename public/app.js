@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const lobby = $("lobby"), game = $("game"), notice = $("notice"), gameNotice = $("gameNotice");
 let roomCode = null, playerId = null, hostId = null, socket = null;
 let timerInterval = null, flushTimer = null, drawing = false, lastPoint = null;
-let started = false, finished = false, pendingPoints = [];
+let started = false, finished = false, pendingPoints = [], roomStatus = "waiting";
 
 function playerName() { return $("playerName").value.trim(); }
 function showNotice(message, target = notice) { target.textContent = message || ""; }
@@ -13,7 +13,7 @@ async function api(path, body) {
   return data;
 }
 function enterRoom(data) {
-  roomCode = data.code; playerId = data.player?.id || null; hostId = data.hostId || null;
+  roomCode = data.code; playerId = data.player?.id || null; hostId = data.hostId || null; roomStatus = data.status || "waiting";
   $("roomCodeLabel").textContent = roomCode;
   lobby.classList.add("hidden"); game.classList.remove("hidden");
   renderPlayers(data.players || []);
@@ -27,6 +27,7 @@ function renderPlayers(players) {
     chip.textContent = player.name + (player.id === hostId ? " · المضيف" : "");
     return chip;
   }));
+  $("startRound").disabled = playerId !== hostId || roomStatus !== "waiting" || players.length < 3;
 }
 function connectSocket() {
   if (!playerId) { showNotice("تعذر تحديد هوية اللاعب. أعد دخول الغرفة.", gameNotice); return; }
@@ -35,7 +36,7 @@ function connectSocket() {
   socket.addEventListener("message", event => {
     const message = JSON.parse(event.data);
     if (message.type === "connected") {
-      playerId = message.playerId; hostId = message.hostId;
+      playerId = message.playerId; hostId = message.hostId; roomStatus = message.status || "waiting";
       renderPlayers(message.players || []);
       $("startRound").classList.toggle("hidden", playerId !== hostId);
       if (message.status === "playing" && message.startedAt) beginTimer(message.duration, message.startedAt);
@@ -74,7 +75,7 @@ $("finishRound").addEventListener("click", () => {
 });
 function beginTimer(duration, startedAt) {
   if (started) return;
-  started = true; $("startRound").disabled = true; $("finishRound").disabled = false;
+  roomStatus = "playing"; started = true; $("startRound").disabled = true; $("finishRound").disabled = false;
   $("referencePlaceholder").textContent = "الصورة المرجعية التجريبية — سيتم ربط مكتبة الصور لاحقًا";
   const endsAt = startedAt + duration * 1000;
   const tick = () => {
@@ -89,7 +90,7 @@ function beginTimer(duration, startedAt) {
   tick(); timerInterval = setInterval(tick, 250);
 }
 function finishUi() {
-  finished = true; clearInterval(timerInterval); clearTimeout(flushTimer); flushStrokeQueue();
+  roomStatus = "finished"; finished = true; clearInterval(timerInterval); clearTimeout(flushTimer); flushStrokeQueue();
   $("finishRound").disabled = true; $("startRound").disabled = true; $("timer").textContent = "00:00";
   showNotice("انتهت الجولة. حفظ الرسومات والتحكيم بيكونان في المرحلة التالية.", gameNotice);
 }
@@ -110,7 +111,8 @@ function paintLine(a, b, color, width) {
 function flushStrokeQueue() {
   clearTimeout(flushTimer); flushTimer = null;
   if (pendingPoints.length < 2 || socket?.readyState !== WebSocket.OPEN) { pendingPoints = []; return; }
-  const points = pendingPoints; pendingPoints = [];
+  const points = pendingPoints;
+  pendingPoints = drawing ? [points[points.length - 1]] : [];
   for (let i = 0; i < points.length - 1; i += 31) {
     const chunk = points.slice(i, i + 32);
     if (chunk.length >= 2) socket.send(JSON.stringify({ type: "stroke", points: chunk, color: $("brushColor").value, width: Number($("brushSize").value) }));
