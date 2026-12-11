@@ -60,7 +60,7 @@ export default {
       });
     }
 
-    const roomMatch = url.pathname.match(/^\/api\/rooms\/(\d{4})\/(submit|results|gallery)$/);
+    const roomMatch = url.pathname.match(/^\/api\/rooms\/(\d{4})\/(submit|results|gallery|feedback)$/);
     if (roomMatch) {
       const room = env.DRAW_ROOMS.get(env.DRAW_ROOMS.idFromName(roomMatch[1]));
       if (roomMatch[2] === "submit" && request.method === "POST") {
@@ -73,25 +73,15 @@ export default {
       if (roomMatch[2] === "results" && request.method === "GET") {
         return room.fetch("https://room.internal/results" + url.search);
       }
+      if (roomMatch[2] === "feedback" && request.method === "POST") {
+        const body = await readJson(request, 8192);
+        if (body.error) return json({ error: body.error }, 400);
+        return room.fetch("https://room.internal/feedback", {
+          method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body)
+        });
+      }
       if (roomMatch[2] === "gallery" && request.method === "GET") {
         return room.fetch("https://room.internal/gallery" + url.search);
-      }
-    }
-
-    if (url.pathname === "/api/feedback" && request.method === "POST") {
-      const body = await readJson(request, 8192);
-      if (body.error) return json({ error: body.error }, 400);
-      if (!env.SCORER_URL || !env.SCORER_API_KEY) return json({ error: "خدمة جمع التقييمات غير مهيأة." }, 503);
-      try {
-        const response = await fetch(scorerUrl(env, "/feedback"), {
-          method: "POST",
-          headers: { ...JSON_HEADERS, "X-API-Key": env.SCORER_API_KEY },
-          body: JSON.stringify(body)
-        });
-        const data = await response.json();
-        return json(data, response.status);
-      } catch {
-        return json({ error: "تعذر حفظ التقييم البشري الآن." }, 502);
       }
     }
 
@@ -167,6 +157,7 @@ export class DrawRoom {
       return json({ code: this.room.code, player, hostId: this.room.hostId, players: this.room.players, status: this.room.status });
     }
     if (url.pathname === "/submit" && request.method === "POST") return this.submit(request);
+    if (url.pathname === "/feedback" && request.method === "POST") return this.recordFeedback(request);
     if (url.pathname === "/results" && request.method === "GET") return this.getResults(url);
     if (url.pathname === "/gallery" && request.method === "GET") return this.getGallery(url);
     if (url.pathname.endsWith("/ws")) {
@@ -198,6 +189,38 @@ export class DrawRoom {
     this.broadcast({ type: "player-finished", playerId, finishedCount: room.finishedIds.length, totalPlayers: room.players.length });
     if (room.finishedIds.length >= room.players.length) this.state.waitUntil(this.finalizeRound(room));
     return json({ accepted: true, received: room.finishedIds.length, total: room.players.length });
+  }
+
+  async recordFeedback(request) {
+    const room = await this.loadRoom();
+    if (!room || room.status !== "finished" || !room.result) return json({ error: "النتائج غير جاهزة للتقييم." }, 409);
+    const data = await readJson(request, 8192);
+    if (data.error) return json({ error: data.error }, 400);
+    const playerId = String(data.playerId || "");
+    const winnerId = String(data.winner_id || "");
+    const loserId = String(data.loser_id || "");
+    if (!room.players.some(player => player.id === playerId)) return json({ error: "هوية المصوّت غير صالحة." }, 401);
+    const rankedIds = new Set((room.result.rankings || []).map(item => item.playerId));
+    if (!rankedIds.has(winnerId) || !rankedIds.has(loserId) || winnerId === loserId) {
+      return json({ error: "المقارنة لا تخص رسومات هذه الجولة." }, 400);
+    }
+    if (!this.env.SCORER_URL || !this.env.SCORER_API_KEY) return json({ error: "خدمة جمع التقييمات غير مهيأة." }, 503);
+    try {
+      const response = await fetch(scorerUrl(this.env, "/feedback"), {
+        method: "POST",
+        headers: { ...JSON_HEADERS, "X-API-Key": this.env.SCORER_API_KEY },
+        body: JSON.stringify({
+          reference_id: room.referenceId,
+          winner_id: winnerId,
+          loser_id: loserId,
+          voter_id: playerId
+        })
+      });
+      const payload = await response.json();
+      return json(payload, response.status);
+    } catch {
+      return json({ error: "تعذر حفظ التقييم البشري الآن." }, 502);
+    }
   }
 
   async getResults(url) {
