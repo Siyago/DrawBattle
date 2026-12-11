@@ -27,6 +27,7 @@ reference_id,winner_id,loser_id
 
 The script keeps entire reference images out of the holdout fold, reports holdout
 pairwise accuracy, then trains the final pairwise logistic ranking head on all
-available comparisons. It requires at least 8 reference groups, 20 training
-comparisons and 5 holdout comparisons. Never claim human calibration until
+available comparisons. It requires at least 25 distinct reference groups, 160 training
+comparisons and 40 holdout comparisons. These are minimum gates, not a promise
+that the learned ranking is accurate; review holdout accuracy before deployment. Never claim human calibration until
 the holdout result is reviewed and the dataset quality is checked.
