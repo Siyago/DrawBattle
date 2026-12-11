@@ -29,5 +29,6 @@ The script keeps entire reference images out of the holdout fold, reports holdou
 pairwise accuracy, then trains the final pairwise logistic ranking head on all
 available comparisons. It requires at least 25 distinct reference groups, 160 training
 comparisons and 40 holdout comparisons. These are minimum gates, not a promise
-that the learned ranking is accurate; review holdout accuracy before deployment. Never claim human calibration until
-the holdout result is reviewed and the dataset quality is checked.
+that the learned ranking is accurate; review holdout accuracy before deployment. The script refuses to publish a ranker below 0.65 holdout pairwise accuracy.
+This is a minimum release gate, not proof of fairness; review errors and label
+quality before deployment.
