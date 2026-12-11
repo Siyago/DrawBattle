@@ -4,7 +4,7 @@ const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGE_BASE64 = 5_592_408;
 const MAX_WS_MESSAGE_BYTES = 16 * 1024;
-const REFERENCE_IDS = ["apple", "house", "cat", "rocket", "tree", "fish", "bicycle", "umbrella"];
+const REFERENCE_IDS = ["apple","house","cat","rocket","tree","fish","bicycle","umbrella","balloon","car","sun","mug","flower","book","boat","key","guitar","clock","shoe","bird","lamp","camera","crown","pizza","butterfly","umbrella2"];
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
