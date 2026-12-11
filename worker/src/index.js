@@ -16,7 +16,7 @@ async function readJson(request, maxBytes = MAX_BODY_BYTES) {
   if (length > maxBytes) return { error: "حجم الطلب أكبر من المسموح." };
   const raw = await request.text();
   if (new TextEncoder().encode(raw).length > maxBytes) return { error: "حجم الطلب أكبر من المسموح." };
-  try { return JSON.parse(raw); } catch { return { error: "بيانات الطلب غير صالحة." }; }
+  try { const value = JSON.parse(raw); return value && typeof value === "object" && !Array.isArray(value) ? value : { error: "بيانات الطلب غير صالحة." }; } catch { return { error: "بيانات الطلب غير صالحة." }; }
 }
 
 export default {
@@ -64,6 +64,7 @@ export class DrawRoom {
   constructor(state) {
     this.state = state;
     this.sessions = new Map();
+    this.strokeRates = new Map();
     this.room = null;
   }
   async loadRoom() {
@@ -151,7 +152,13 @@ export class DrawRoom {
         return;
       }
 
-      if (message.type === "stroke" && current.status === "playing" && Date.now() < current.startedAt + current.duration * 1000) {
+      if (message.type === "stroke" && current.status === "playing" && !current.finishedIds.includes(playerId) && Date.now() < current.startedAt + current.duration * 1000) {
+        const now = Date.now();
+        const rate = this.strokeRates.get(playerId) || { start: now, count: 0 };
+        if (now - rate.start >= 1000) { rate.start = now; rate.count = 0; }
+        rate.count++;
+        this.strokeRates.set(playerId, rate);
+        if (rate.count > 30) return;
         const points = Array.isArray(message.points) ? message.points.slice(0, 32) : [];
         const valid = points.length >= 2 && points.every(p =>
           p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= 2000 && Math.abs(p.y) <= 2000
@@ -169,7 +176,7 @@ export class DrawRoom {
         if (current.finishedIds.length >= current.players.length) await this.finishRound(current);
       }
     });
-    const close = () => { if (this.sessions.get(playerId) === server) this.sessions.delete(playerId); };
+    const close = () => { if (this.sessions.get(playerId) === server) this.sessions.delete(playerId); this.strokeRates.delete(playerId); };
     server.addEventListener("close", close);
     server.addEventListener("error", close);
     return new Response(null, { status: 101, webSocket: client });
