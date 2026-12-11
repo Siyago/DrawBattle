@@ -25,7 +25,7 @@ export SCORER_API_KEY="ضع-مفتاحًا-سريًا-قويًا-هنا"
 uvicorn scorer.app:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-أو استخدم `scorer/Dockerfile`. أول تشغيل ينزّل أوزان DINOv2-small (حوالي 88 MB) ويخزنها في كاش Hugging Face. استخدم `/health` للتحقق من الخدمة، و`/rank` لإرسال رسومات الجولة دفعة واحدة (من 2 إلى 4 رسومات) مقابل صورة مرجعية واحدة. أرسل المفتاح في ترويسة `X-API-Key`. يكتب المحرك خصائص كل رسمة ومقارنات اللاعبين إلى `TRAINING_DATA_DIR` (افتراضيًا `scorer/dataset/collected`) بملفي `drawings.csv` و`preferences.csv`. في Docker اربط مجلدًا دائمًا على `/data` حتى لا تضيع التقييمات عند إعادة إنشاء الحاوية. أضف `SCORER_URL` و`SCORER_API_KEY` كإعدادات سرية في بيئة Worker؛ لا تضع المفتاح في الواجهة أو المستودع. Worker يرسل الرسومات إلى `/rank` عند اكتمال الجولة، ويحوّل اختيارات اللاعبين إلى `/feedback` عبر الخادم.
+أو استخدم `scorer/Dockerfile` مع مجلد دائم للبيانات، مثل `docker run --rm -p 8000:8000 -v "$PWD/judge-data:/data" -e SCORER_API_KEY="مفتاح-سري" yafnan-judge`. أول تشغيل ينزّل أوزان DINOv2-small (حوالي 88 MB) ويخزنها في كاش Hugging Face. استخدم `/health` للتحقق من الخدمة، و`/rank` لإرسال رسومات الجولة دفعة واحدة (من 2 إلى 4 رسومات) مقابل صورة مرجعية واحدة. أرسل المفتاح في ترويسة `X-API-Key`. يكتب المحرك خصائص كل رسمة ومقارنات اللاعبين إلى `TRAINING_DATA_DIR` (افتراضيًا `scorer/dataset/collected`) بملفي `drawings.csv` و`preferences.csv`. في Docker اربط مجلدًا دائمًا على `/data` حتى لا تضيع التقييمات عند إعادة إنشاء الحاوية. اضبط عنوان الخدمة في Worker كمتغير `SCORER_URL`، ثم أضف المفتاح بأمر `npx wrangler secret put SCORER_API_KEY`؛ لا تضع المفتاح في الواجهة أو المستودع. Worker يرسل الرسومات إلى `/rank` عند اكتمال الجولة، ويحوّل اختيارات اللاعبين إلى `/feedback` عبر الخادم.
 
 ## التشغيل المحلي للواجهة وWorker
 يتطلب Node.js وWrangler:
