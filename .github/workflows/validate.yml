@@ -22,5 +22,7 @@ jobs:
         run: npm run check
       - name: Check Python syntax
         run: python -m compileall -q scorer
+      - name: Check ranker training script
+        run: python scorer/train_ranker.py --help
       - name: Validate Cloudflare Worker build
         run: npx wrangler deploy --dry-run
