@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libcairo2 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY scorer/requirements.txt /app/requirements.txt
