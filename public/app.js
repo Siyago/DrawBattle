@@ -1,8 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const lobby = $("lobby"), game = $("game"), notice = $("notice"), gameNotice = $("gameNotice");
 let roomCode = null, playerId = null, hostId = null, socket = null;
-let timerInterval = null, flushTimer = null, drawing = false, lastPoint = null;
-let started = false, finished = false, pendingPoints = [], roomStatus = "waiting";
+let timerInterval = null, drawing = false, lastPoint = null;
+let started = false, finished = false, roomStatus = "waiting";
 
 function playerName() { return $("playerName").value.trim(); }
 function showNotice(message, target = notice) { target.textContent = message || ""; }
@@ -44,7 +44,6 @@ function connectSocket() {
     }
     if (message.type === "players") renderPlayers(message.players);
     if (message.type === "started") beginTimer(message.duration, message.startedAt);
-    if (message.type === "stroke" && message.playerId !== playerId) drawRemote(message);
     if (message.type === "player-finished") showNotice(`أنهى لاعب رسمه (${message.finishedCount}).`, gameNotice);
     if (message.type === "round-finished") finishUi();
     if (message.type === "error") showNotice(message.message, gameNotice);
@@ -68,7 +67,7 @@ $("startRound").addEventListener("click", () => {
   if (playerId === hostId && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "start" }));
 });
 $("finishRound").addEventListener("click", () => {
-  flushStrokeQueue();
+  
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "finish" }));
   $("finishRound").disabled = true; finished = true;
   showNotice("تم تسجيل انتهاء رسمك. ننتظر بقية اللاعبين أو انتهاء الوقت.", gameNotice);
@@ -82,7 +81,7 @@ function beginTimer(duration, startedAt) {
     const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
     $("timer").textContent = `${String(Math.floor(remaining / 60)).padStart(2,"0")}:${String(remaining % 60).padStart(2,"0")}`;
     if (!remaining) {
-      clearInterval(timerInterval); flushStrokeQueue();
+      clearInterval(timerInterval); 
       $("finishRound").disabled = true; finished = true;
       showNotice("انتهى الوقت. ننتظر إكمال الجولة…", gameNotice);
     }
@@ -90,7 +89,7 @@ function beginTimer(duration, startedAt) {
   tick(); timerInterval = setInterval(tick, 250);
 }
 function finishUi() {
-  roomStatus = "finished"; finished = true; clearInterval(timerInterval); clearTimeout(flushTimer); flushStrokeQueue();
+  roomStatus = "finished"; finished = true; clearInterval(timerInterval); 
   $("finishRound").disabled = true; $("startRound").disabled = true; $("timer").textContent = "00:00";
   showNotice("انتهت الجولة. حفظ الرسومات والتحكيم بيكونان في المرحلة التالية.", gameNotice);
 }
@@ -108,31 +107,16 @@ function pointFrom(event) { const rect = canvas.getBoundingClientRect(); return 
 function paintLine(a, b, color, width) {
   ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
 }
-function flushStrokeQueue() {
-  clearTimeout(flushTimer); flushTimer = null;
-  if (pendingPoints.length < 2 || socket?.readyState !== WebSocket.OPEN) { pendingPoints = []; return; }
-  const points = pendingPoints;
-  pendingPoints = drawing ? [points[points.length - 1]] : [];
-  for (let i = 0; i < points.length - 1; i += 31) {
-    const chunk = points.slice(i, i + 32);
-    if (chunk.length >= 2) socket.send(JSON.stringify({ type: "stroke", points: chunk, color: $("brushColor").value, width: Number($("brushSize").value) }));
-  }
-}
-function scheduleStrokeFlush() { if (!flushTimer) flushTimer = setTimeout(flushStrokeQueue, 50); }
 canvas.addEventListener("pointerdown", event => {
   if (!started || finished) return;
-  drawing = true; lastPoint = pointFrom(event); pendingPoints = [lastPoint]; canvas.setPointerCapture(event.pointerId);
+  drawing = true; lastPoint = pointFrom(event); canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener("pointermove", event => {
   if (!drawing || !lastPoint || finished) return;
   const next = pointFrom(event);
   paintLine(lastPoint, next, $("brushColor").value, Number($("brushSize").value));
-  pendingPoints.push(next); lastPoint = next; scheduleStrokeFlush();
+  lastPoint = next; 
 });
-function stopDrawing() { if (drawing) flushStrokeQueue(); drawing = false; lastPoint = null; }
+function stopDrawing() { drawing = false; lastPoint = null; }
 canvas.addEventListener("pointerup", stopDrawing); canvas.addEventListener("pointercancel", stopDrawing);
-function drawRemote(message) {
-  if (!message.points || message.points.length < 2) return;
-  for (let i = 1; i < message.points.length; i++) paintLine(message.points[i - 1], message.points[i], message.color || "#222", message.width || 5);
-}
 $("clearBoard").addEventListener("click", () => { if (started && !finished) ctx.clearRect(0, 0, canvas.width, canvas.height); });
