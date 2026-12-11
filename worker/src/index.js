@@ -2,7 +2,7 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const ROOM_DURATION = 90;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
-const MAX_IMAGE_BASE64 = 5_600_000;
+const MAX_IMAGE_BASE64 = 5_592_408;
 const MAX_WS_MESSAGE_BYTES = 16 * 1024;
 const REFERENCE_IDS = ["apple", "house", "cat", "rocket", "tree", "fish", "bicycle", "umbrella"];
 
@@ -320,7 +320,7 @@ export class DrawRoom {
           note: payload.note
         };
       } catch {
-        result = { rankings: [], ranking_calibrated: false, error: "تعذر تشغيل التحكيم الآن. بقيت الرسومات محفوظة مؤقتًا ويمكن إعادة المحاولة من المضيف." };
+        result = { rankings: [], ranking_calibrated: false, error: "تعذر تشغيل التحكيم الآن. الرسومات محفوظة مؤقتًا حتى انتهاء صلاحية الغرفة." };
       }
     }
     room.status = "finished";
