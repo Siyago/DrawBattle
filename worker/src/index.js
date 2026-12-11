@@ -142,6 +142,7 @@ export class DrawRoom {
       if (data.error) return json({ error: data.error }, 400);
       const existing = await this.loadRoom();
       if (existing && existing.expiresAt > Date.now()) return json({ error: "رمز الغرفة مستخدم." }, 409);
+      if (existing) await this.state.storage.deleteAll();
       const player = { id: crypto.randomUUID(), name: data.name };
       this.room = {
         code: data.code, hostId: player.id, status: "waiting", players: [player],
