@@ -1,7 +1,7 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const ROOM_DURATION = 90;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
-const MAX_BODY_BYTES = 12 * 1024 * 1024;
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGE_BASE64 = 5_592_408;
 const MAX_WS_MESSAGE_BYTES = 16 * 1024;
 const REFERENCE_IDS = ["apple", "house", "cat", "rocket", "tree", "fish", "bicycle", "umbrella"];
@@ -186,16 +186,12 @@ export class DrawRoom {
     if (!room.players.some(player => player.id === playerId)) return json({ error: "هوية اللاعب غير صالحة." }, 401);
     if (room.finishedIds.includes(playerId)) return json({ error: "تم استلام رسمك مسبقًا." }, 409);
     const drawing = String(data.drawingPngBase64 || "").replace(/^data:image\/png;base64,/, "");
-    const reference = String(data.referencePngBase64 || "").replace(/^data:image\/png;base64,/, "");
-    if (drawing.length < 100 || drawing.length > MAX_IMAGE_BASE64 || reference.length < 100 || reference.length > MAX_IMAGE_BASE64) {
-      return json({ error: "حجم الرسمة أو الصورة المرجعية خارج الحدود." }, 413);
+    if (drawing.length < 100 || drawing.length > MAX_IMAGE_BASE64) {
+      return json({ error: "حجم الرسمة خارج الحدود." }, 413);
     }
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(drawing) || !/^[A-Za-z0-9+/]+={0,2}$/.test(reference)) {
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(drawing)) {
       return json({ error: "صيغة الصورة غير صالحة." }, 400);
     }
-    const existingReference = await this.getLarge("referencePng");
-    if (existingReference && existingReference !== reference) return json({ error: "الصورة المرجعية لا تطابق الجولة." }, 400);
-    if (!existingReference) await this.putLarge("referencePng", reference);
     await this.putLarge("drawing:" + playerId, drawing);
     room.finishedIds.push(playerId);
     await this.state.storage.put("room", room);
@@ -295,13 +291,16 @@ export class DrawRoom {
       result = { rankings: [], ranking_calibrated: false, error: "خدمة التحكيم غير مهيأة على الخادم." };
     } else {
       try {
-        const reference = await this.getLarge("referencePng");
+        const assetResponse = await this.env.ASSETS.fetch(new Request(`https://assets.internal/references/${room.referenceId}.svg`));
+        if (!assetResponse.ok) throw new Error("reference asset unavailable");
+        const referenceSvg = await assetResponse.text();
+        const referenceSvgBase64 = btoa(referenceSvg);
         const response = await fetch(scorerUrl(this.env, "/rank"), {
           method: "POST",
           headers: { ...JSON_HEADERS, "X-API-Key": this.env.SCORER_API_KEY },
           body: JSON.stringify({
             reference_id: room.referenceId,
-            reference_png_base64: reference,
+            reference_svg_base64: referenceSvgBase64,
             submissions
           })
         });
