@@ -59,6 +59,40 @@ class ScoreRequest(BaseModel):
         return value
 
 
+class DrawingSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    drawing_id: str = Field(min_length=1, max_length=80)
+    drawing_png_base64: str = Field(min_length=32, max_length=6_000_000)
+
+    @field_validator("drawing_png_base64")
+    @classmethod
+    def validate_base64_shape(cls, value: str) -> str:
+        if value.startswith("data:"):
+            value = value.split(",", 1)[-1]
+        return value
+
+
+class RankRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reference_png_base64: str = Field(min_length=32, max_length=6_000_000)
+    submissions: list[DrawingSubmission] = Field(min_length=2, max_length=4)
+
+    @field_validator("reference_png_base64")
+    @classmethod
+    def validate_base64_shape(cls, value: str) -> str:
+        if value.startswith("data:"):
+            value = value.split(",", 1)[-1]
+        return value
+
+    @field_validator("submissions")
+    @classmethod
+    def unique_drawing_ids(cls, value: list[DrawingSubmission]) -> list[DrawingSubmission]:
+        ids = [item.drawing_id for item in value]
+        if len(ids) != len(set(ids)):
+            raise ValueError("drawing_id values must be unique")
+        return value
+
+
 @lru_cache(maxsize=1)
 def vision_model():
     """Load once per process; weights are cached by Hugging Face on disk."""
@@ -179,17 +213,24 @@ def color_similarity(a: np.ndarray, b: np.ndarray, mask_a: np.ndarray, mask_b: n
     return float(np.clip(1.0 - np.mean(scores), 0.0, 1.0))
 
 
-def semantic_similarity(a: np.ndarray, b: np.ndarray) -> float:
+def semantic_embedding(image: np.ndarray) -> np.ndarray:
     import torch
 
     processor, model = vision_model()
-    pil_a = Image.fromarray(cv2.cvtColor(a, cv2.COLOR_BGR2RGB))
-    pil_b = Image.fromarray(cv2.cvtColor(b, cv2.COLOR_BGR2RGB))
-    inputs = processor(images=[pil_a, pil_b], return_tensors="pt")
+    pil = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+    inputs = processor(images=pil, return_tensors="pt")
     with torch.inference_mode():
         output = model(**inputs).last_hidden_state[:, 0, :]
         output = torch.nn.functional.normalize(output, p=2, dim=1)
-        cosine = torch.sum(output[0] * output[1]).item()
+    return output[0].cpu().numpy()
+
+
+def semantic_similarity(
+    a: np.ndarray, b: np.ndarray, embedding_a: np.ndarray | None = None
+) -> float:
+    left = embedding_a if embedding_a is not None else semantic_embedding(a)
+    right = semantic_embedding(b)
+    cosine = float(np.dot(left, right))
     return float(np.clip((cosine + 1.0) / 2.0, 0.0, 1.0))
 
 
@@ -206,7 +247,11 @@ def load_ranker() -> dict[str, Any] | None:
         return None
 
 
-def calculate_features(reference: np.ndarray, drawing: np.ndarray) -> dict[str, float]:
+def calculate_features(
+    reference: np.ndarray,
+    drawing: np.ndarray,
+    reference_embedding: np.ndarray | None = None,
+) -> dict[str, float]:
     ref_mask = foreground_mask(reference)
     draw_mask = foreground_mask(drawing)
     ref_256 = cv2.resize(reference, (256, 256), interpolation=cv2.INTER_AREA)
@@ -214,7 +259,7 @@ def calculate_features(reference: np.ndarray, drawing: np.ndarray) -> dict[str, 
     ref_mask_256 = cv2.resize(ref_mask, (256, 256), interpolation=cv2.INTER_NEAREST)
     draw_mask_256 = cv2.resize(draw_mask, (256, 256), interpolation=cv2.INTER_NEAREST)
     return {
-        "semantic": semantic_similarity(reference, drawing),
+        "semantic": semantic_similarity(reference, drawing, reference_embedding),
         "edge": edge_similarity(ref_mask_256, draw_mask_256),
         "shape": shape_similarity(ref_mask_256, draw_mask_256),
         "composition": composition_similarity(ref_mask_256, draw_mask_256),
@@ -249,25 +294,66 @@ def health():
     }
 
 
-@app.post("/score")
-def score(payload: ScoreRequest, x_api_key: str | None = Header(default=None)):
-    if SCORER_API_KEY and not secrets.compare_digest(x_api_key or '', SCORER_API_KEY):
-        raise HTTPException(status_code=401, detail='غير مصرح.')
-    reference = decode_image(payload.reference_png_base64)
-    drawing = decode_image(payload.drawing_png_base64)
-    try:
-        features = calculate_features(reference, drawing)
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise HTTPException(status_code=503, detail="تعذر تشغيل نموذج الرؤية حاليًا.") from exc
-    total, calibrated = rank_score(features)
+def require_api_key(candidate: str | None) -> None:
+    if SCORER_API_KEY and not secrets.compare_digest(candidate or "", SCORER_API_KEY):
+        raise HTTPException(status_code=401, detail="غير مصرح.")
+
+
+def public_result(features: dict[str, float], calibrated: bool) -> dict[str, Any]:
+    total, _ = rank_score(features)
     return {
         "score": round(total, 2),
         "features": {key: round(value, 4) for key, value in features.items()},
         "model": MODEL_ID,
         "ranker_trained": calibrated,
         "ranking_calibrated": calibrated,
-        "calibration_note": (
-            "ترتيب معاير بتفضيلات بشرية." if calibrated
-            else "التقييم متعدد الإشارات يعمل، لكن ترتيب اللاعبين لم يُعاير بعد بتقييمات بشرية."
+    }
+
+
+@app.post("/score")
+def score(payload: ScoreRequest, x_api_key: str | None = Header(default=None)):
+    require_api_key(x_api_key)
+    reference = decode_image(payload.reference_png_base64)
+    drawing = decode_image(payload.drawing_png_base64)
+    try:
+        features = calculate_features(reference, drawing)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="تعذر تشغيل نموذج الرؤية حاليًا.") from exc
+    calibrated = load_ranker() is not None
+    result = public_result(features, calibrated)
+    result["calibration_note"] = (
+        "ترتيب معاير بتفضيلات بشرية." if calibrated
+        else "محرك الرؤية يعمل، لكن ترتيب اللاعبين لم يُعاير بعد بتفضيلات بشرية."
+    )
+    return result
+
+
+@app.post("/rank")
+def rank(payload: RankRequest, x_api_key: str | None = Header(default=None)):
+    require_api_key(x_api_key)
+    reference = decode_image(payload.reference_png_base64)
+    try:
+        reference_embedding = semantic_embedding(reference)
+        results = []
+        calibrated = load_ranker() is not None
+        for submission in payload.submissions:
+            drawing = decode_image(submission.drawing_png_base64)
+            features = calculate_features(reference, drawing, reference_embedding)
+            result = public_result(features, calibrated)
+            result["drawing_id"] = submission.drawing_id
+            results.append(result)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="تعذر تشغيل نموذج الرؤية حاليًا.") from exc
+    results.sort(key=lambda item: item["score"], reverse=True)
+    for index, item in enumerate(results, start=1):
+        item["rank"] = index
+    return {
+        "rankings": results,
+        "model": MODEL_ID,
+        "ranking_calibrated": calibrated,
+        "note": (
+            "الترتيب يستخدم طبقة معايرة بتفضيلات بشرية."
+            if calibrated else
+            "هذا ترتيب آلي أولي متعدد الإشارات، وليس ترتيبًا معايرًا بتقييمات بشرية."
         ),
     }
