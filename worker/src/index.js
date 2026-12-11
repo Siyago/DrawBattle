@@ -196,7 +196,7 @@ export class DrawRoom {
     room.finishedIds.push(playerId);
     await this.state.storage.put("room", room);
     this.broadcast({ type: "player-finished", playerId, finishedCount: room.finishedIds.length, totalPlayers: room.players.length });
-    if (room.finishedIds.length >= room.players.length) await this.finalizeRound(room);
+    if (room.finishedIds.length >= room.players.length) this.state.waitUntil(this.finalizeRound(room));
     return json({ accepted: true, received: room.finishedIds.length, total: room.players.length });
   }
 
@@ -275,10 +275,11 @@ export class DrawRoom {
   }
 
   async finalizeRound(room) {
-    if (this.finalizing || room.status !== "playing") return;
+    if (this.finalizing || !["playing", "judging"].includes(room.status)) return;
     this.finalizing = true;
     room.status = "judging";
     await this.state.storage.put("room", room);
+    await this.state.storage.setAlarm(Date.now() + 5 * 60 * 1000);
     const submissions = [];
     for (const player of room.players) {
       const drawing = await this.getLarge("drawing:" + player.id);
@@ -341,6 +342,10 @@ export class DrawRoom {
     const room = await this.loadRoom();
     if (!room) return;
     if (room.status === "playing" && Date.now() >= room.startedAt + room.duration * 1000) {
+      await this.finalizeRound(room);
+      return;
+    }
+    if (room.status === "judging" && !room.result) {
       await this.finalizeRound(room);
       return;
     }
