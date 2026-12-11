@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <meta name="description" content="يفنان!!! — تحدّي الرسم الجماعي">
+  <title>يفنان!!! | لعبة الرسم</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand-mark" aria-hidden="true">✎</div>
+      <div><h1>يفنان!!!</h1><p>ارسمها بطريقتك… وخلك الفنان</p></div>
+      <span class="online-dot">أونلاين</span>
+    </header>
+
+    <section id="lobby" class="panel lobby">
+      <div class="intro">
+        <span class="eyebrow">تحدّي جماعي</span>
+        <h2>مين فيكم رسّام؟</h2>
+        <p>ادخلوا غرفة، شوفوا نفس الصورة، وارسموا قبل ما يخلص الوقت.</p>
+      </div>
+      <label for="playerName">اسمك</label>
+      <input id="playerName" maxlength="20" placeholder="اكتب اسمك" autocomplete="nickname">
+      <button id="createRoom" class="primary">أنشئ غرفة</button>
+      <div class="join-row">
+        <input id="roomCode" inputmode="numeric" maxlength="4" placeholder="رمز الغرفة">
+        <button id="joinRoom" class="secondary">انضمام</button>
+      </div>
+      <p id="notice" class="notice" role="status"></p>
+      <div class="rules"><span>👥 3–4 لاعبين</span><span>⏱️ 90 ثانية</span><span>🎨 لوحة لكل لاعب</span></div>
+    </section>
+
+    <section id="game" class="panel game hidden">
+      <div class="room-head">
+        <div><span class="eyebrow">رمز الغرفة</span><strong id="roomCodeLabel">----</strong></div>
+        <div class="timer" id="timer">01:30</div>
+      </div>
+      <div class="players" id="players"></div>
+      <div class="reference">
+        <span class="eyebrow">الصورة المرجعية</span>
+        <div id="referencePlaceholder">الصورة بتظهر هنا قبل بداية الجولة</div>
+      </div>
+      <div class="canvas-wrap"><canvas id="drawingBoard" aria-label="لوحة الرسم"></canvas></div>
+      <div class="tools">
+        <label>اللون <input id="brushColor" type="color" value="#20202a"></label>
+        <label>الحجم <input id="brushSize" type="range" min="2" max="24" value="5"></label>
+        <button id="clearBoard" class="secondary small">مسح الرسم</button>
+      </div>
+      <div class="game-actions">
+        <button id="startRound" class="primary">ابدأ الجولة</button>
+        <button id="finishRound" class="secondary" disabled>أنهيت الرسم</button>
+      </div>
+      <p id="gameNotice" class="notice" role="status"></p>
+    </section>
+    <footer>نسخة تأسيسية قيد التطوير</footer>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
