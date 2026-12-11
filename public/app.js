@@ -42,11 +42,11 @@ function connectSocket() {
       playerId = message.playerId; hostId = message.hostId; roomStatus = message.status || "waiting";
       renderPlayers(message.players || []);
       $("startRound").classList.toggle("hidden", playerId !== hostId);
-      if (message.status === "playing" && message.startedAt) beginTimer(message.duration, message.startedAt);
+      if (message.status === "playing" && message.startedAt) beginTimer(message.duration, message.startedAt, message.referenceId);
       if (message.status === "finished") finishUi();
     }
     if (message.type === "players") renderPlayers(message.players);
-    if (message.type === "started") beginTimer(message.duration, message.startedAt);
+    if (message.type === "started") beginTimer(message.duration, message.startedAt, message.referenceId);
     if (message.type === "player-finished") showNotice(`أنهى لاعب رسمه (${message.finishedCount}).`, gameNotice);
     if (message.type === "round-finished") finishUi();
     if (message.type === "error") showNotice(message.message, gameNotice);
@@ -75,10 +75,19 @@ $("finishRound").addEventListener("click", () => {
   $("finishRound").disabled = true; finished = true;
   showNotice("تم تسجيل انتهاء رسمك. ننتظر بقية اللاعبين أو انتهاء الوقت.", gameNotice);
 });
-function beginTimer(duration, startedAt) {
+function setReferenceImage(referenceId) {
+  if (!/^[a-z]+$/.test(referenceId || "")) return;
+  const image = document.createElement("img");
+  image.src = `/references/${referenceId}.svg`;
+  image.alt = "الصورة المرجعية";
+  image.className = "reference-image";
+  image.loading = "eager";
+  $("referencePlaceholder").replaceChildren(image);
+}
+function beginTimer(duration, startedAt, referenceId) {
   if (started) return;
-  roomStatus = "playing"; started = true; $("startRound").disabled = true; $("finishRound").disabled = false;
-  $("referencePlaceholder").textContent = "الصورة المرجعية التجريبية — سيتم ربط مكتبة الصور لاحقًا";
+  roomStatus = "playing"; started = true;
+  setReferenceImage(referenceId); $("startRound").disabled = true; $("finishRound").disabled = false;
   const endsAt = startedAt + duration * 1000;
   const tick = () => {
     const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
