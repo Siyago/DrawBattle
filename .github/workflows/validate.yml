@@ -25,6 +25,6 @@ jobs:
       - name: Check Python syntax
         run: python -m compileall -q scorer
       - name: Run visual metric tests
-        run: pytest -q
+        run: PYTHONPATH=. pytest -q
       - name: Validate Cloudflare Worker build
         run: npx wrangler deploy --dry-run
