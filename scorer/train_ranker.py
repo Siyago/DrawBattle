@@ -79,7 +79,6 @@ def main() -> None:
     train_y = np.concatenate([np.ones(len(train_x) // 2), np.zeros(len(train_x) // 2)])
     test_x = np.concatenate([test_x, -test_x], axis=0)
     test_y = np.concatenate([np.ones(len(test_x) // 2), np.zeros(len(test_x) // 2)])
-    _, holdout_bias = fit_pairwise(train_x, train_y)
     holdout_weights, holdout_bias = fit_pairwise(train_x, train_y)
     accuracy = float(np.mean((sigmoid(test_x @ holdout_weights + holdout_bias) >= 0.5) == test_y))
 
