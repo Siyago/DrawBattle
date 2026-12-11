@@ -1,71 +1,60 @@
 const $ = (id) => document.getElementById(id);
-const lobby = $("lobby");
-const game = $("game");
-const notice = $("notice");
-const gameNotice = $("gameNotice");
-let roomCode = null;
-let playerId = null;
-let socket = null;
-let timerInterval = null;
-let drawing = false;
-let lastPoint = null;
-let started = false;
+const lobby = $("lobby"), game = $("game"), notice = $("notice"), gameNotice = $("gameNotice");
+let roomCode = null, playerId = null, hostId = null, socket = null;
+let timerInterval = null, flushTimer = null, drawing = false, lastPoint = null;
+let started = false, finished = false, pendingPoints = [];
 
 function playerName() { return $("playerName").value.trim(); }
 function showNotice(message, target = notice) { target.textContent = message || ""; }
-
 async function api(path, body) {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body)
-  });
+  const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "تعذر تنفيذ الطلب.");
   return data;
 }
-
 function enterRoom(data) {
-  roomCode = data.code;
-  if (data.player?.id) playerId = data.player.id;
+  roomCode = data.code; playerId = data.player?.id || null; hostId = data.hostId || null;
   $("roomCodeLabel").textContent = roomCode;
-  lobby.classList.add("hidden");
-  game.classList.remove("hidden");
+  lobby.classList.add("hidden"); game.classList.remove("hidden");
   renderPlayers(data.players || []);
+  $("startRound").classList.toggle("hidden", playerId !== hostId);
   connectSocket();
 }
-
 function renderPlayers(players) {
   $("players").replaceChildren(...players.map(player => {
     const chip = document.createElement("span");
     chip.className = "player-chip";
-    chip.textContent = player.name;
+    chip.textContent = player.name + (player.id === hostId ? " · المضيف" : "");
     return chip;
   }));
 }
-
 function connectSocket() {
+  if (!playerId) { showNotice("تعذر تحديد هوية اللاعب. أعد دخول الغرفة.", gameNotice); return; }
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-  socket = new WebSocket(`${scheme}//${location.host}/api/rooms/${roomCode}/ws`);
+  socket = new WebSocket(`${scheme}//${location.host}/api/rooms/${roomCode}/ws?playerId=${encodeURIComponent(playerId)}`);
   socket.addEventListener("message", event => {
     const message = JSON.parse(event.data);
-    if (message.type === "connected") playerId ||= message.playerId;
+    if (message.type === "connected") {
+      playerId = message.playerId; hostId = message.hostId;
+      renderPlayers(message.players || []);
+      $("startRound").classList.toggle("hidden", playerId !== hostId);
+      if (message.status === "playing" && message.startedAt) beginTimer(message.duration, message.startedAt);
+      if (message.status === "finished") finishUi();
+    }
     if (message.type === "players") renderPlayers(message.players);
     if (message.type === "started") beginTimer(message.duration, message.startedAt);
     if (message.type === "stroke" && message.playerId !== playerId) drawRemote(message);
-    if (message.type === "player-finished") showNotice("أحد اللاعبين أنهى رسمه.", gameNotice);
+    if (message.type === "player-finished") showNotice(`أنهى لاعب رسمه (${message.finishedCount}).`, gameNotice);
+    if (message.type === "round-finished") finishUi();
+    if (message.type === "error") showNotice(message.message, gameNotice);
   });
   socket.addEventListener("open", () => showNotice("اتصلت بالغرفة. شارك الرمز مع أصحابك.", gameNotice));
   socket.addEventListener("close", () => showNotice("انقطع الاتصال بالغرفة. حدّث الصفحة لإعادة المحاولة.", gameNotice));
 }
-
 $("createRoom").addEventListener("click", async () => {
-  try {
-    if (!playerName()) throw new Error("اكتب اسمك أولاً.");
-    enterRoom(await api("/api/rooms", { name: playerName() }));
-  } catch (error) { showNotice(error.message); }
+  try { if (!playerName()) throw new Error("اكتب اسمك أولاً."); enterRoom(await api("/api/rooms", { name: playerName() })); }
+  catch (error) { showNotice(error.message); }
 });
-
 $("joinRoom").addEventListener("click", async () => {
   try {
     if (!playerName()) throw new Error("اكتب اسمك أولاً.");
@@ -74,77 +63,74 @@ $("joinRoom").addEventListener("click", async () => {
     enterRoom(await api(`/api/rooms/${code}/join`, { name: playerName() }));
   } catch (error) { showNotice(error.message); }
 });
-
 $("startRound").addEventListener("click", () => {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "start" }));
+  if (playerId === hostId && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "start" }));
 });
 $("finishRound").addEventListener("click", () => {
-  socket?.send(JSON.stringify({ type: "finish" }));
-  $("finishRound").disabled = true;
-  showNotice("تم تسجيل انتهاء رسمك. التحكيم بيُضاف في المرحلة التالية.", gameNotice);
+  flushStrokeQueue();
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "finish" }));
+  $("finishRound").disabled = true; finished = true;
+  showNotice("تم تسجيل انتهاء رسمك. ننتظر بقية اللاعبين أو انتهاء الوقت.", gameNotice);
 });
-
 function beginTimer(duration, startedAt) {
   if (started) return;
-  started = true;
-  $("startRound").disabled = true;
-  $("finishRound").disabled = false;
+  started = true; $("startRound").disabled = true; $("finishRound").disabled = false;
   $("referencePlaceholder").textContent = "الصورة المرجعية التجريبية — سيتم ربط مكتبة الصور لاحقًا";
   const endsAt = startedAt + duration * 1000;
   const tick = () => {
     const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
     $("timer").textContent = `${String(Math.floor(remaining / 60)).padStart(2,"0")}:${String(remaining % 60).padStart(2,"0")}`;
     if (!remaining) {
-      clearInterval(timerInterval);
-      $("finishRound").disabled = true;
-      showNotice("انتهى الوقت! مرحلة حفظ الرسومات والتحكيم قيد الإضافة.", gameNotice);
+      clearInterval(timerInterval); flushStrokeQueue();
+      $("finishRound").disabled = true; finished = true;
+      showNotice("انتهى الوقت. ننتظر إكمال الجولة…", gameNotice);
     }
   };
-  tick();
-  timerInterval = setInterval(tick, 250);
+  tick(); timerInterval = setInterval(tick, 250);
 }
-
-const canvas = $("drawingBoard");
-const ctx = canvas.getContext("2d");
+function finishUi() {
+  finished = true; clearInterval(timerInterval); clearTimeout(flushTimer); flushStrokeQueue();
+  $("finishRound").disabled = true; $("startRound").disabled = true; $("timer").textContent = "00:00";
+  showNotice("انتهت الجولة. حفظ الرسومات والتحكيم بيكونان في المرحلة التالية.", gameNotice);
+}
+const canvas = $("drawingBoard"), ctx = canvas.getContext("2d");
 function resizeCanvas() {
-  const rect = canvas.getBoundingClientRect();
-  const old = document.createElement("canvas");
-  old.width = canvas.width; old.height = canvas.height;
-  old.getContext("2d").drawImage(canvas, 0, 0);
+  const rect = canvas.getBoundingClientRect(), old = document.createElement("canvas");
+  old.width = canvas.width; old.height = canvas.height; old.getContext("2d").drawImage(canvas, 0, 0);
   const ratio = window.devicePixelRatio || 1;
-  canvas.width = Math.max(1, Math.floor(rect.width * ratio));
-  canvas.height = Math.max(1, Math.floor(rect.height * ratio));
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  canvas.width = Math.max(1, Math.floor(rect.width * ratio)); canvas.height = Math.max(1, Math.floor(rect.height * ratio));
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.lineCap = "round"; ctx.lineJoin = "round";
   if (old.width && old.height) ctx.drawImage(old, 0, 0, old.width, old.height, 0, 0, rect.width, rect.height);
 }
 new ResizeObserver(resizeCanvas).observe(canvas);
-function pointFrom(event) {
-  const rect = canvas.getBoundingClientRect();
-  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-}
+function pointFrom(event) { const rect = canvas.getBoundingClientRect(); return { x: event.clientX - rect.left, y: event.clientY - rect.top }; }
 function paintLine(a, b, color, width) {
-  ctx.strokeStyle = color; ctx.lineWidth = width;
-  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
 }
+function flushStrokeQueue() {
+  clearTimeout(flushTimer); flushTimer = null;
+  if (pendingPoints.length < 2 || socket?.readyState !== WebSocket.OPEN) { pendingPoints = []; return; }
+  const points = pendingPoints; pendingPoints = [];
+  for (let i = 0; i < points.length - 1; i += 31) {
+    const chunk = points.slice(i, i + 32);
+    if (chunk.length >= 2) socket.send(JSON.stringify({ type: "stroke", points: chunk, color: $("brushColor").value, width: Number($("brushSize").value) }));
+  }
+}
+function scheduleStrokeFlush() { if (!flushTimer) flushTimer = setTimeout(flushStrokeQueue, 50); }
 canvas.addEventListener("pointerdown", event => {
-  if (!started) return;
-  drawing = true; lastPoint = pointFrom(event); canvas.setPointerCapture(event.pointerId);
+  if (!started || finished) return;
+  drawing = true; lastPoint = pointFrom(event); pendingPoints = [lastPoint]; canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener("pointermove", event => {
-  if (!drawing || !lastPoint) return;
+  if (!drawing || !lastPoint || finished) return;
   const next = pointFrom(event);
-  const color = $("brushColor").value;
-  const width = Number($("brushSize").value);
-  paintLine(lastPoint, next, color, width);
-  socket?.send(JSON.stringify({ type: "stroke", points: [lastPoint, next], color, width }));
-  lastPoint = next;
+  paintLine(lastPoint, next, $("brushColor").value, Number($("brushSize").value));
+  pendingPoints.push(next); lastPoint = next; scheduleStrokeFlush();
 });
-function stopDrawing() { drawing = false; lastPoint = null; }
-canvas.addEventListener("pointerup", stopDrawing);
-canvas.addEventListener("pointercancel", stopDrawing);
+function stopDrawing() { if (drawing) flushStrokeQueue(); drawing = false; lastPoint = null; }
+canvas.addEventListener("pointerup", stopDrawing); canvas.addEventListener("pointercancel", stopDrawing);
 function drawRemote(message) {
   if (!message.points || message.points.length < 2) return;
-  paintLine(message.points[0], message.points[1], message.color || "#222", message.width || 5);
+  for (let i = 1; i < message.points.length; i++) paintLine(message.points[i - 1], message.points[i], message.color || "#222", message.width || 5);
 }
-$("clearBoard").addEventListener("click", () => ctx.clearRect(0, 0, canvas.width, canvas.height));
+$("clearBoard").addEventListener("click", () => { if (started && !finished) ctx.clearRect(0, 0, canvas.width, canvas.height); });
