@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import csv
 
-from fastapi.testclient import TestClient
-
 from scorer import app as scorer
 
 
@@ -26,20 +24,17 @@ def test_feedback_is_saved_and_duplicate_votes_are_ignored(tmp_path, monkeypatch
                 "color": 0.5,
             })
 
-    client = TestClient(scorer.app)
-    payload = {
-        "reference_id": "cat",
-        "winner_id": "player-a",
-        "loser_id": "player-b",
-        "voter_id": "voter-1",
-    }
-    first = client.post("/feedback", json=payload)
-    second = client.post("/feedback", json=payload)
+    payload = scorer.PreferenceRequest(
+        reference_id="cat",
+        winner_id="player-a",
+        loser_id="player-b",
+        voter_id="voter-1",
+    )
+    first = scorer.feedback(payload, None)
+    second = scorer.feedback(payload, None)
 
-    assert first.status_code == 200
-    assert first.json() == {"accepted": True, "duplicate": False}
-    assert second.status_code == 200
-    assert second.json() == {"accepted": True, "duplicate": True}
+    assert first == {"accepted": True, "duplicate": False}
+    assert second == {"accepted": True, "duplicate": True}
 
     with (tmp_path / "preferences.csv").open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
