@@ -11,7 +11,7 @@ write_files:
 
       export DEBIAN_FRONTEND=noninteractive
       apt-get update
-      apt-get install -y ca-certificates curl git gnupg docker.io ufw
+      apt-get install -y ca-certificates curl git gnupg openssl docker.io ufw
 
       # Install Caddy from its official repository for automatic HTTPS.
       install -d -m 0755 /etc/apt/keyrings
@@ -75,4 +75,4 @@ write_files:
       echo "Deployment prepared. Read /opt/yafnan/endpoint.txt for the URL."
       echo "Read SCORER_API_KEY from /opt/yafnan/.env and add it as a Cloudflare Worker secret."
 runcmd:
-  - [bash, -lc, "/usr/local/sbin/setup-yafnan-scorer.sh 2>&1 | tee /var/log/yafnan-scorer-setup.log"]
+  - [bash, -o, pipefail, -c, "/usr/local/sbin/setup-yafnan-scorer.sh 2>&1 | tee /var/log/yafnan-scorer-setup.log"]
