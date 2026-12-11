@@ -80,6 +80,7 @@ class RankRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reference_id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
     reference_svg_base64: str = Field(min_length=32, max_length=1_500_000)
+    submissions: list[DrawingSubmission] = Field(min_length=2, max_length=4)
 
     @field_validator("submissions")
     @classmethod
