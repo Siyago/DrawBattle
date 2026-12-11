@@ -67,13 +67,13 @@ def main() -> None:
         pairs.append((ref, winner - loser))
 
     groups = sorted({ref for ref, _ in pairs})
-    if len(groups) < 8:
-        raise SystemExit("Need at least 8 distinct reference images before training.")
+    if len(groups) < 25:
+        raise SystemExit("Need at least 25 distinct reference images before training.")
     holdout_groups = set(groups[::5])
     train_x = np.stack([diff for ref, diff in pairs if ref not in holdout_groups])
     test_x = np.stack([diff for ref, diff in pairs if ref in holdout_groups])
-    if len(train_x) < 20 or len(test_x) < 5:
-        raise SystemExit("Need at least 20 training and 5 holdout human comparisons.")
+    if len(train_x) < 160 or len(test_x) < 40:
+        raise SystemExit("Need at least 160 training and 40 holdout human comparisons.")
 
     train_x = np.concatenate([train_x, -train_x], axis=0)
     train_y = np.concatenate([np.ones(len(train_x) // 2), np.zeros(len(train_x) // 2)])
