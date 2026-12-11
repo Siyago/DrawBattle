@@ -41,7 +41,7 @@ function connectSocket() {
   socket.addEventListener("message", async event => {
     const message = JSON.parse(event.data);
     if (message.type === "connected") {
-      playerId = message.playerId; hostId = message.hostId; roomStatus = message.status || "waiting";
+      playerId = message.playerId; hostId = message.hostId; roomStatus = message.status || "waiting"; currentReferenceId = message.referenceId || currentReferenceId;
       renderPlayers(message.players || []);
       $("startRound").classList.toggle("hidden", playerId !== hostId);
       if (message.status === "playing" && message.startedAt) beginTimer(message.duration, message.startedAt, message.referenceId);
@@ -77,8 +77,9 @@ $("finishRound").addEventListener("click", submitDrawing);
 
 function drawContained(context, image, width, height) {
   context.fillStyle = "#ffffff"; context.fillRect(0, 0, width, height);
-  const scale = Math.min(width / image.width, height / image.height);
-  const w = image.width * scale, h = image.height * scale;
+  const sourceWidth = image.naturalWidth || image.width, sourceHeight = image.naturalHeight || image.height;
+  const scale = Math.min(width / sourceWidth, height / sourceHeight);
+  const w = sourceWidth * scale, h = sourceHeight * scale;
   context.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
 }
 async function setReferenceImage(referenceId) {
