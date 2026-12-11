@@ -42,3 +42,16 @@ npx wrangler deploy
 
 ## الحالة الحالية
 تم تجهيز أساس إنشاء الغرف والانضمام، والتحقق من هوية اللاعب، وتحديد المضيف، ومنع بدء الجولة قبل وجود 3 لاعبين، ومزامنة المؤقت وحالة انتهاء الجولة. تمت إضافة مجموعة أولية من الصور المرجعية الثابتة. لم يتم بعد حفظ الرسومات في R2 أو تخزين النتائج في D1، محرك التحكيم يستخدم DINOv2-small المدرب مسبقًا مع قياسات الحواف والأشكال والتكوين والألوان، ويوفر `/rank` لترتيب رسومات الجولة. طبقة ترتيب خاصة قابلة للتدريب عبر `scorer/train_ranker.py`، لكنها لا تُعد معايرة حتى نجمع 25 مرجعًا مختلفًا على الأقل و200 مقارنة بشرية (160 تدريب و40 اختبارًا على الأقل) ونراجع دقة الاختبار. لا توجد بيانات بشرية تدريبية في المستودع حاليًا، لذلك لا ندّعي وجود موديل ترتيب خاص مدرّب. تم ربط نهاية الجولة بإرسال رسومات اللاعبين إلى خدمة التحكيم المستقلة، وعرض الترتيب والصور بعد انتهاء التقييم، وإتاحة مقارنات بشرية تحفظ في مجموعة CSV للتدريب. لا تُرسل ضربات القلم أثناء الرسم؛ تُرسل صورة PNG واحدة عند إنهاء اللاعب أو انتهاء المؤقت، وتُحفظ مؤقتًا في Durable Object ثم تُحذف عند انتهاء صلاحية الغرفة. يلزم نشر خدمة Python فعلية وضبط `SCORER_URL` و`SCORER_API_KEY` في Worker قبل عمل التحكيم الحي. لم يتم إجراء اختبار end-to-end على خدمة مستضافة بعد. ملاحظة المعايرة: أضفنا 26 صورة مرجعية مختلفة لتجاوز حد 25 مرجعًا المطلوب لمدرب الترتيب و200 مقارنة بشرية (160 تدريبًا و40 اختبارًا)، لذلك أصبح جمع 200 مقارنة بشرية (160 تدريبًا و40 اختبارًا) ممكنًا دون تكرار مرجع واحد على أنه صور مختلفة. سيظل النموذج غير معاير حتى تتوفر البيانات وتنجح دقة الاختبار في تجاوز 65%.
+
+
+## Deploy the scorer on Render
+
+The repository includes a Render Blueprint at `render.yaml`. It deploys the scorer from `scorer/Dockerfile` in Singapore, creates a persistent 1 GB disk at `/data`, stores the Hugging Face model cache and human-training CSV files on that disk, and generates `SCORER_API_KEY` as a secret.
+
+1. In Render, choose **New → Blueprint** and connect `Siyago/DrawBattle`.
+2. Select branch `feature/round-judging` and the repository's `render.yaml`.
+3. Review the service before applying it. The configured Standard web-service plan has 1 CPU and 2 GB RAM (currently about **$25/month**); the 1 GB persistent disk adds about **$0.25/month**. Render's free 512 MB service is not suitable for this PyTorch model and cannot attach a persistent disk.
+4. After the first deploy succeeds, copy the service's public URL (without a trailing slash) and set `SCORER_URL` on the Cloudflare Worker. Copy the generated `SCORER_API_KEY` into the Worker secret named `SCORER_API_KEY`.
+5. Verify `https://YOUR-SERVICE.onrender.com/health` returns a healthy response, then run an end-to-end round.
+
+The Render service is intentionally not created automatically by a GitHub commit: creating it requires your Render account and explicit approval of the paid plan. Do not merge the PR to `main` until the scorer is deployed and the Worker secrets are configured.
