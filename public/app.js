@@ -189,7 +189,7 @@ function renderHumanComparisons(rankings) {
       button.addEventListener("click", async () => {
         button.disabled = true;
         try {
-          await api("/api/feedback", { reference_id: currentReferenceId, winner_id: winner.playerId, loser_id: loser.playerId, voter_id: playerId });
+          await api(`/api/rooms/${roomCode}/feedback`, { playerId, winner_id: winner.playerId, loser_id: loser.playerId });
           button.textContent = "تم تسجيل اختيارك ✓";
           for (const other of actions.querySelectorAll("button")) other.disabled = true;
         } catch (error) { button.disabled = false; showNotice(error.message, gameNotice); }
