@@ -79,15 +79,7 @@ class DrawingSubmission(BaseModel):
 class RankRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reference_id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
-    reference_png_base64: str = Field(min_length=32, max_length=6_000_000)
-    submissions: list[DrawingSubmission] = Field(min_length=2, max_length=4)
-
-    @field_validator("reference_png_base64")
-    @classmethod
-    def validate_base64_shape(cls, value: str) -> str:
-        if value.startswith("data:"):
-            value = value.split(",", 1)[-1]
-        return value
+    reference_svg_base64: str = Field(min_length=32, max_length=1_500_000)
 
     @field_validator("submissions")
     @classmethod
@@ -156,6 +148,22 @@ def decode_image(encoded: str) -> np.ndarray:
             status_code=400,
             detail="الصورة غير صالحة أو حجمها/أبعادها خارج الحدود.",
         ) from exc
+
+
+def decode_reference_svg(encoded: str) -> np.ndarray:
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+        if not raw or len(raw) > 1_000_000:
+            raise ValueError("reference size")
+        import cairosvg
+
+        png = cairosvg.svg2png(bytestring=raw, output_width=512, output_height=512)
+        image = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError("reference decode")
+        return image
+    except (ValueError, binascii.Error, cv2.error, OSError) as exc:
+        raise HTTPException(status_code=400, detail="الصورة المرجعية غير صالحة.") from exc
 
 
 def foreground_mask(image: np.ndarray) -> np.ndarray:
@@ -363,7 +371,7 @@ def score(payload: ScoreRequest, x_api_key: str | None = Header(default=None)):
 @app.post("/rank")
 def rank(payload: RankRequest, x_api_key: str | None = Header(default=None)):
     require_api_key(x_api_key)
-    reference = decode_image(payload.reference_png_base64)
+    reference = decode_reference_svg(payload.reference_svg_base64)
     try:
         reference_embedding = semantic_embedding(reference)
         results = []
