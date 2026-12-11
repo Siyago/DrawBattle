@@ -17,11 +17,9 @@ from typing import Any
 
 import cv2
 import numpy as np
-import torch
 from fastapi import FastAPI, HTTPException
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from transformers import AutoImageProcessor, AutoModel
 
 MODEL_ID = os.getenv("VISION_MODEL_ID", "facebook/dinov2-small")
 RANKER_PATH = Path(os.getenv("RANKER_PATH", "scorer/models/ranker.json"))
@@ -59,8 +57,11 @@ class ScoreRequest(BaseModel):
 @lru_cache(maxsize=1)
 def vision_model():
     """Load once per process; weights are cached by Hugging Face on disk."""
+    import torch
+    from transformers import AutoImageProcessor, AutoModel
+
     processor = AutoImageProcessor.from_pretrained(MODEL_ID)
-    model = AutoModel.from_pretrained(MODEL_ID)
+    model = AutoModel.from_pretrained(MODEL_ID, use_safetensors=True)
     model.eval()
     model.to("cpu")
     return processor, model
@@ -174,6 +175,8 @@ def color_similarity(a: np.ndarray, b: np.ndarray, mask_a: np.ndarray, mask_b: n
 
 
 def semantic_similarity(a: np.ndarray, b: np.ndarray) -> float:
+    import torch
+
     processor, model = vision_model()
     pil_a = Image.fromarray(cv2.cvtColor(a, cv2.COLOR_BGR2RGB))
     pil_b = Image.fromarray(cv2.cvtColor(b, cv2.COLOR_BGR2RGB))
@@ -237,6 +240,7 @@ def health():
         "ranker_trained": ranker is not None,
         "ranking_calibrated": ranker is not None,
         "device": "cpu",
+        "model_loaded": vision_model.cache_info().currsize > 0,
     }
 
 
