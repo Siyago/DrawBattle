@@ -1,7 +1,8 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const ROOM_DURATION = 90;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
-const MAX_BODY_BYTES = 4096;
+const MAX_BODY_BYTES = 12 * 1024 * 1024;
+const MAX_IMAGE_BASE64 = 5_600_000;
 const MAX_WS_MESSAGE_BYTES = 16 * 1024;
 const REFERENCE_IDS = ["apple", "house", "cat", "rocket", "tree", "fish", "bicycle", "umbrella"];
 
@@ -17,14 +18,21 @@ async function readJson(request, maxBytes = MAX_BODY_BYTES) {
   if (length > maxBytes) return { error: "حجم الطلب أكبر من المسموح." };
   const raw = await request.text();
   if (new TextEncoder().encode(raw).length > maxBytes) return { error: "حجم الطلب أكبر من المسموح." };
-  try { const value = JSON.parse(raw); return value && typeof value === "object" && !Array.isArray(value) ? value : { error: "بيانات الطلب غير صالحة." }; } catch { return { error: "بيانات الطلب غير صالحة." }; }
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : { error: "بيانات الطلب غير صالحة." };
+  } catch { return { error: "بيانات الطلب غير صالحة." }; }
+}
+function scorerUrl(env, path) {
+  if (!env.SCORER_URL) throw new Error("SCORER_URL is not configured");
+  return env.SCORER_URL.replace(/\/$/, "") + path;
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/rooms" && request.method === "POST") {
-      const body = await readJson(request);
+      const body = await readJson(request, 2048);
       if (body.error) return json({ error: body.error }, 400);
       const name = String(body.name || "").trim().slice(0, 20);
       if (!name) return json({ error: "اكتب اسم اللاعب أولاً." }, 400);
@@ -42,7 +50,7 @@ export default {
 
     const joinMatch = url.pathname.match(/^\/api\/rooms\/(\d{4})\/join$/);
     if (joinMatch && request.method === "POST") {
-      const body = await readJson(request);
+      const body = await readJson(request, 2048);
       if (body.error) return json({ error: body.error }, 400);
       const name = String(body.name || "").trim().slice(0, 20);
       if (!name) return json({ error: "اكتب اسم اللاعب أولاً." }, 400);
@@ -50,6 +58,41 @@ export default {
       return room.fetch("https://room.internal/join", {
         method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ name })
       });
+    }
+
+    const roomMatch = url.pathname.match(/^\/api\/rooms\/(\d{4})\/(submit|results|gallery)$/);
+    if (roomMatch) {
+      const room = env.DRAW_ROOMS.get(env.DRAW_ROOMS.idFromName(roomMatch[1]));
+      if (roomMatch[2] === "submit" && request.method === "POST") {
+        const body = await readJson(request);
+        if (body.error) return json({ error: body.error }, 400);
+        return room.fetch("https://room.internal/submit", {
+          method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body)
+        });
+      }
+      if (roomMatch[2] === "results" && request.method === "GET") {
+        return room.fetch("https://room.internal/results" + url.search);
+      }
+      if (roomMatch[2] === "gallery" && request.method === "GET") {
+        return room.fetch("https://room.internal/gallery" + url.search);
+      }
+    }
+
+    if (url.pathname === "/api/feedback" && request.method === "POST") {
+      const body = await readJson(request, 8192);
+      if (body.error) return json({ error: body.error }, 400);
+      if (!env.SCORER_URL || !env.SCORER_API_KEY) return json({ error: "خدمة جمع التقييمات غير مهيأة." }, 503);
+      try {
+        const response = await fetch(scorerUrl(env, "/feedback"), {
+          method: "POST",
+          headers: { ...JSON_HEADERS, "X-API-Key": env.SCORER_API_KEY },
+          body: JSON.stringify(body)
+        });
+        const data = await response.json();
+        return json(data, response.status);
+      } catch {
+        return json({ error: "تعذر حفظ التقييم البشري الآن." }, 502);
+      }
     }
 
     const wsMatch = url.pathname.match(/^\/api\/rooms\/(\d{4})\/ws$/);
@@ -62,10 +105,12 @@ export default {
 };
 
 export class DrawRoom {
-  constructor(state) {
+  constructor(state, env) {
     this.state = state;
+    this.env = env;
     this.sessions = new Map();
     this.room = null;
+    this.finalizing = false;
   }
   async loadRoom() {
     if (!this.room) this.room = await this.state.storage.get("room") || null;
@@ -74,7 +119,7 @@ export class DrawRoom {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/create" && request.method === "POST") {
-      const data = await readJson(request);
+      const data = await readJson(request, 2048);
       if (data.error) return json({ error: data.error }, 400);
       const existing = await this.loadRoom();
       if (existing && existing.expiresAt > Date.now()) return json({ error: "رمز الغرفة مستخدم." }, 409);
@@ -82,7 +127,7 @@ export class DrawRoom {
       this.room = {
         code: data.code, hostId: player.id, status: "waiting", players: [player],
         duration: ROOM_DURATION, startedAt: null, referenceId: null, finishedIds: [],
-        expiresAt: Date.now() + ROOM_TTL_MS
+        result: null, expiresAt: Date.now() + ROOM_TTL_MS
       };
       await this.state.storage.put("room", this.room);
       await this.state.storage.setAlarm(this.room.expiresAt);
@@ -93,7 +138,7 @@ export class DrawRoom {
       if (!this.room || this.room.expiresAt <= Date.now()) return json({ error: "الغرفة غير موجودة أو انتهت صلاحيتها." }, 404);
       if (this.room.status !== "waiting") return json({ error: "بدأت الجولة بالفعل." }, 409);
       if (this.room.players.length >= 4) return json({ error: "الغرفة مكتملة." }, 409);
-      const data = await readJson(request);
+      const data = await readJson(request, 2048);
       if (data.error) return json({ error: data.error }, 400);
       const player = { id: crypto.randomUUID(), name: data.name };
       this.room.players.push(player);
@@ -101,11 +146,63 @@ export class DrawRoom {
       this.broadcast({ type: "players", players: this.room.players, status: this.room.status });
       return json({ code: this.room.code, player, hostId: this.room.hostId, players: this.room.players, status: this.room.status });
     }
+    if (url.pathname === "/submit" && request.method === "POST") return this.submit(request);
+    if (url.pathname === "/results" && request.method === "GET") return this.getResults(url);
+    if (url.pathname === "/gallery" && request.method === "GET") return this.getGallery(url);
     if (url.pathname.endsWith("/ws")) {
       await this.loadRoom();
       return this.webSocket(request);
     }
     return json({ error: "مسار غير معروف." }, 404);
+  }
+
+  async submit(request) {
+    const room = await this.loadRoom();
+    if (!room || room.expiresAt <= Date.now()) return json({ error: "الغرفة غير موجودة أو انتهت صلاحيتها." }, 404);
+    if (room.status !== "playing") return json({ error: "الجولة ليست في حالة استقبال الرسومات." }, 409);
+    const data = await readJson(request);
+    if (data.error) return json({ error: data.error }, 400);
+    const playerId = String(data.playerId || "");
+    if (!room.players.some(player => player.id === playerId)) return json({ error: "هوية اللاعب غير صالحة." }, 401);
+    if (room.finishedIds.includes(playerId)) return json({ error: "تم استلام رسمك مسبقًا." }, 409);
+    const drawing = String(data.drawingPngBase64 || "").replace(/^data:image\/png;base64,/, "");
+    const reference = String(data.referencePngBase64 || "").replace(/^data:image\/png;base64,/, "");
+    if (drawing.length < 100 || drawing.length > MAX_IMAGE_BASE64 || reference.length < 100 || reference.length > MAX_IMAGE_BASE64) {
+      return json({ error: "حجم الرسمة أو الصورة المرجعية خارج الحدود." }, 413);
+    }
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(drawing) || !/^[A-Za-z0-9+/]+={0,2}$/.test(reference)) {
+      return json({ error: "صيغة الصورة غير صالحة." }, 400);
+    }
+    const existingReference = await this.state.storage.get("referencePng");
+    if (existingReference && existingReference !== reference) return json({ error: "الصورة المرجعية لا تطابق الجولة." }, 400);
+    if (!existingReference) await this.state.storage.put("referencePng", reference);
+    await this.state.storage.put("drawing:" + playerId, drawing);
+    room.finishedIds.push(playerId);
+    await this.state.storage.put("room", room);
+    this.broadcast({ type: "player-finished", playerId, finishedCount: room.finishedIds.length, totalPlayers: room.players.length });
+    if (room.finishedIds.length >= room.players.length) await this.finalizeRound(room);
+    return json({ accepted: true, received: room.finishedIds.length, total: room.players.length });
+  }
+
+  async getResults(url) {
+    const room = await this.loadRoom();
+    const playerId = url.searchParams.get("playerId");
+    if (!room || !room.players.some(player => player.id === playerId)) return json({ error: "غير مصرح." }, 401);
+    if (!room.result) return json({ status: room.status, ready: false }, 202);
+    return json({ status: room.status, ready: true, result: room.result });
+  }
+
+  async getGallery(url) {
+    const room = await this.loadRoom();
+    const playerId = url.searchParams.get("playerId");
+    if (!room || !room.players.some(player => player.id === playerId)) return json({ error: "غير مصرح." }, 401);
+    if (!room.result) return json({ error: "النتائج غير جاهزة." }, 409);
+    const drawings = [];
+    for (const player of room.players) {
+      const image = await this.state.storage.get("drawing:" + player.id);
+      if (image) drawings.push({ playerId: player.id, name: player.name, image: "data:image/png;base64," + image });
+    }
+    return json({ drawings });
   }
 
   webSocket(request) {
@@ -123,7 +220,8 @@ export class DrawRoom {
     this.sessions.set(playerId, server);
     server.send(JSON.stringify({
       type: "connected", playerId, hostId: room.hostId, players: room.players,
-      status: room.status, duration: room.duration, startedAt: room.startedAt, referenceId: room.referenceId
+      status: room.status, duration: room.duration, startedAt: room.startedAt,
+      referenceId: room.referenceId, resultReady: Boolean(room.result)
     }));
 
     server.addEventListener("message", async event => {
@@ -133,7 +231,6 @@ export class DrawRoom {
       if (!message || typeof message !== "object" || Array.isArray(message)) return;
       const current = await this.loadRoom();
       if (!current || current.expiresAt <= Date.now()) return;
-
       if (message.type === "start") {
         if (playerId !== current.hostId || current.status !== "waiting") {
           server.send(JSON.stringify({ type: "error", message: "مضيف الغرفة فقط يقدر يبدأ الجولة." }));
@@ -147,18 +244,12 @@ export class DrawRoom {
         current.startedAt = Date.now();
         current.referenceId = REFERENCE_IDS[crypto.getRandomValues(new Uint32Array(1))[0] % REFERENCE_IDS.length];
         current.finishedIds = [];
+        current.result = null;
         current.expiresAt = current.startedAt + current.duration * 1000 + 30 * 60 * 1000;
         await this.state.storage.put("room", current);
         await this.state.storage.setAlarm(current.startedAt + current.duration * 1000);
         this.broadcast({ type: "started", duration: current.duration, startedAt: current.startedAt, referenceId: current.referenceId });
         return;
-      }
-
-      if (message.type === "finish" && current.status === "playing") {
-        if (!current.finishedIds.includes(playerId)) current.finishedIds.push(playerId);
-        await this.state.storage.put("room", current);
-        this.broadcast({ type: "player-finished", playerId, finishedCount: current.finishedIds.length });
-        if (current.finishedIds.length >= current.players.length) await this.finishRound(current);
       }
     });
     const close = () => { if (this.sessions.get(playerId) === server) this.sessions.delete(playerId); };
@@ -167,30 +258,78 @@ export class DrawRoom {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async finishRound(room) {
-    if (room.status !== "playing") return;
+  async finalizeRound(room) {
+    if (this.finalizing || room.status !== "playing") return;
+    this.finalizing = true;
+    room.status = "judging";
+    await this.state.storage.put("room", room);
+    const submissions = [];
+    for (const player of room.players) {
+      const drawing = await this.state.storage.get("drawing:" + player.id);
+      if (drawing) submissions.push({ drawing_id: player.id, drawing_png_base64: drawing });
+    }
+    let result;
+    if (submissions.length < 2) {
+      result = { rankings: [], ranking_calibrated: false, error: "لم تصل رسومات كافية للتحكيم (يلزم رسمان على الأقل)." };
+    } else if (!this.env.SCORER_URL || !this.env.SCORER_API_KEY) {
+      result = { rankings: [], ranking_calibrated: false, error: "خدمة التحكيم غير مهيأة على الخادم." };
+    } else {
+      try {
+        const reference = await this.state.storage.get("referencePng");
+        const response = await fetch(scorerUrl(this.env, "/rank"), {
+          method: "POST",
+          headers: { ...JSON_HEADERS, "X-API-Key": this.env.SCORER_API_KEY },
+          body: JSON.stringify({
+            reference_id: room.referenceId,
+            reference_png_base64: reference,
+            submissions
+          })
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.detail || "scorer request failed");
+        const names = new Map(room.players.map(player => [player.id, player.name]));
+        result = {
+          rankings: payload.rankings.map(item => ({
+            playerId: item.drawing_id,
+            name: names.get(item.drawing_id) || "لاعب",
+            rank: item.rank,
+            score: item.score,
+            features: item.features
+          })),
+          ranking_calibrated: Boolean(payload.ranking_calibrated),
+          model: payload.model,
+          note: payload.note
+        };
+      } catch {
+        result = { rankings: [], ranking_calibrated: false, error: "تعذر تشغيل التحكيم الآن. بقيت الرسومات محفوظة مؤقتًا ويمكن إعادة المحاولة من المضيف." };
+      }
+    }
     room.status = "finished";
+    room.result = result;
+    room.finishedAt = Date.now();
     await this.state.storage.put("room", room);
     await this.state.storage.setAlarm(Date.now() + 30 * 60 * 1000);
-    this.broadcast({ type: "round-finished" });
+    this.broadcast({ type: "round-results", result });
+    this.finalizing = false;
   }
 
   async alarm() {
     const room = await this.loadRoom();
     if (!room) return;
     if (room.status === "playing" && Date.now() >= room.startedAt + room.duration * 1000) {
-      await this.finishRound(room);
+      await this.finalizeRound(room);
       return;
     }
     if (room.expiresAt <= Date.now() || room.status === "finished") {
       for (const socket of this.sessions.values()) { try { socket.close(1000, "Room expired"); } catch {} }
       this.sessions.clear();
       this.room = null;
-      await this.state.storage.delete("room");
+      await this.state.storage.deleteAll();
       return;
     }
     await this.state.storage.setAlarm(room.expiresAt);
   }
+
   broadcast(message, except = null) {
     const payload = JSON.stringify(message);
     for (const socket of this.sessions.values()) {
