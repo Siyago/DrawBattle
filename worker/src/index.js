@@ -129,6 +129,7 @@ export class DrawRoom {
       if (typeof event.data !== "string" || new TextEncoder().encode(event.data).length > MAX_WS_MESSAGE_BYTES) return;
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
+      if (!message || typeof message !== "object" || Array.isArray(message)) return;
       const current = await this.loadRoom();
       if (!current || current.expiresAt <= Date.now()) return;
 
