@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import csv
 
 from scorer import app as scorer
@@ -41,3 +42,10 @@ def test_feedback_is_saved_and_duplicate_votes_are_ignored(tmp_path, monkeypatch
     assert len(rows) == 1
     assert rows[0]["winner_id"] == "player-a"
     assert rows[0]["loser_id"] == "player-b"
+
+
+def test_server_reference_svg_is_rasterized_to_fixed_size():
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="white"/><circle cx="20" cy="15" r="8" fill="black"/></svg>'
+    encoded = base64.b64encode(svg).decode("ascii")
+    image = scorer.decode_reference_svg(encoded)
+    assert image.shape == (512, 512, 3)
