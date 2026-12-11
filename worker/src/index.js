@@ -112,6 +112,25 @@ export class DrawRoom {
     this.room = null;
     this.finalizing = false;
   }
+  async putLarge(key, value) {
+    const chunkSize = 700_000;
+    const count = Math.ceil(value.length / chunkSize);
+    for (let index = 0; index < count; index++) {
+      await this.state.storage.put(`${key}:chunk:${index}`, value.slice(index * chunkSize, (index + 1) * chunkSize));
+    }
+    await this.state.storage.put(`${key}:meta`, count);
+  }
+  async getLarge(key) {
+    const count = await this.state.storage.get(`${key}:meta`);
+    if (!Number.isInteger(count) || count < 1) return null;
+    const chunks = [];
+    for (let index = 0; index < count; index++) {
+      const chunk = await this.state.storage.get(`${key}:chunk:${index}`);
+      if (typeof chunk !== "string") return null;
+      chunks.push(chunk);
+    }
+    return chunks.join("");
+  }
   async loadRoom() {
     if (!this.room) this.room = await this.state.storage.get("room") || null;
     return this.room;
@@ -173,10 +192,10 @@ export class DrawRoom {
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(drawing) || !/^[A-Za-z0-9+/]+={0,2}$/.test(reference)) {
       return json({ error: "صيغة الصورة غير صالحة." }, 400);
     }
-    const existingReference = await this.state.storage.get("referencePng");
+    const existingReference = await this.getLarge("referencePng");
     if (existingReference && existingReference !== reference) return json({ error: "الصورة المرجعية لا تطابق الجولة." }, 400);
-    if (!existingReference) await this.state.storage.put("referencePng", reference);
-    await this.state.storage.put("drawing:" + playerId, drawing);
+    if (!existingReference) await this.putLarge("referencePng", reference);
+    await this.putLarge("drawing:" + playerId, drawing);
     room.finishedIds.push(playerId);
     await this.state.storage.put("room", room);
     this.broadcast({ type: "player-finished", playerId, finishedCount: room.finishedIds.length, totalPlayers: room.players.length });
@@ -199,7 +218,7 @@ export class DrawRoom {
     if (!room.result) return json({ error: "النتائج غير جاهزة." }, 409);
     const drawings = [];
     for (const player of room.players) {
-      const image = await this.state.storage.get("drawing:" + player.id);
+      const image = await this.getLarge("drawing:" + player.id);
       if (image) drawings.push({ playerId: player.id, name: player.name, image: "data:image/png;base64," + image });
     }
     return json({ drawings });
@@ -265,7 +284,7 @@ export class DrawRoom {
     await this.state.storage.put("room", room);
     const submissions = [];
     for (const player of room.players) {
-      const drawing = await this.state.storage.get("drawing:" + player.id);
+      const drawing = await this.getLarge("drawing:" + player.id);
       if (drawing) submissions.push({ drawing_id: player.id, drawing_png_base64: drawing });
     }
     let result;
@@ -275,7 +294,7 @@ export class DrawRoom {
       result = { rankings: [], ranking_calibrated: false, error: "خدمة التحكيم غير مهيأة على الخادم." };
     } else {
       try {
-        const reference = await this.state.storage.get("referencePng");
+        const reference = await this.getLarge("referencePng");
         const response = await fetch(scorerUrl(this.env, "/rank"), {
           method: "POST",
           headers: { ...JSON_HEADERS, "X-API-Key": this.env.SCORER_API_KEY },
