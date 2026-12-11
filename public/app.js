@@ -28,6 +28,9 @@ function renderPlayers(players) {
     return chip;
   }));
   $("startRound").disabled = playerId !== hostId || roomStatus !== "waiting" || players.length < 3;
+  if (playerId === hostId && roomStatus === "waiting") {
+    showNotice(players.length < 3 ? "بانتظار " + (3 - players.length) + " لاعب/لاعبين لبدء الجولة." : "اكتمل الحد الأدنى. تقدر تبدأ الجولة.", gameNotice);
+  }
 }
 function connectSocket() {
   if (!playerId) { showNotice("تعذر تحديد هوية اللاعب. أعد دخول الغرفة.", gameNotice); return; }
