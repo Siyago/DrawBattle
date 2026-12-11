@@ -3,6 +3,7 @@ const ROOM_DURATION = 90;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 4096;
 const MAX_WS_MESSAGE_BYTES = 16 * 1024;
+const REFERENCE_IDS = ["apple", "house", "cat", "rocket", "tree", "fish", "bicycle", "umbrella"];
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -80,7 +81,7 @@ export class DrawRoom {
       const player = { id: crypto.randomUUID(), name: data.name };
       this.room = {
         code: data.code, hostId: player.id, status: "waiting", players: [player],
-        duration: ROOM_DURATION, startedAt: null, finishedIds: [],
+        duration: ROOM_DURATION, startedAt: null, referenceId: null, finishedIds: [],
         expiresAt: Date.now() + ROOM_TTL_MS
       };
       await this.state.storage.put("room", this.room);
@@ -122,7 +123,7 @@ export class DrawRoom {
     this.sessions.set(playerId, server);
     server.send(JSON.stringify({
       type: "connected", playerId, hostId: room.hostId, players: room.players,
-      status: room.status, duration: room.duration, startedAt: room.startedAt
+      status: room.status, duration: room.duration, startedAt: room.startedAt, referenceId: room.referenceId
     }));
 
     server.addEventListener("message", async event => {
@@ -144,11 +145,12 @@ export class DrawRoom {
         }
         current.status = "playing";
         current.startedAt = Date.now();
+        current.referenceId = REFERENCE_IDS[crypto.getRandomValues(new Uint32Array(1))[0] % REFERENCE_IDS.length];
         current.finishedIds = [];
         current.expiresAt = current.startedAt + current.duration * 1000 + 30 * 60 * 1000;
         await this.state.storage.put("room", current);
         await this.state.storage.setAlarm(current.startedAt + current.duration * 1000);
-        this.broadcast({ type: "started", duration: current.duration, startedAt: current.startedAt });
+        this.broadcast({ type: "started", duration: current.duration, startedAt: current.startedAt, referenceId: current.referenceId });
         return;
       }
 
