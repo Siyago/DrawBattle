@@ -3,7 +3,7 @@ const lobby = $("lobby"), game = $("game"), notice = $("notice"), gameNotice = $
 let roomCode = null, playerId = null, hostId = null, socket = null;
 let timerInterval = null, drawing = false, lastPoint = null;
 let started = false, finished = false, roomStatus = "waiting", submitting = false;
-let referencePngDataUrl = null, currentReferenceId = null, currentResult = null;
+let currentReferenceId = null, currentResult = null;
 
 function playerName() { return $("playerName").value.trim(); }
 function showNotice(message, target = notice) { target.textContent = message || ""; }
@@ -92,10 +92,6 @@ async function setReferenceImage(referenceId) {
   image.loading = "eager";
   await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
   $("referencePlaceholder").replaceChildren(image);
-  const exportCanvas = document.createElement("canvas");
-  exportCanvas.width = 512; exportCanvas.height = 512;
-  drawContained(exportCanvas.getContext("2d"), image, 512, 512);
-  referencePngDataUrl = exportCanvas.toDataURL("image/png");
 }
 async function beginTimer(duration, startedAt, referenceId) {
   if (started) return;
@@ -120,13 +116,12 @@ async function submitDrawing() {
   $("finishRound").disabled = true;
   showNotice("جاري إرسال رسمك للتحكيم…", gameNotice);
   try {
-    if (!referencePngDataUrl) throw new Error("الصورة المرجعية غير جاهزة؛ أعد تحميل الصفحة.");
     const exportCanvas = document.createElement("canvas");
     exportCanvas.width = 512; exportCanvas.height = 512;
     drawContained(exportCanvas.getContext("2d"), canvas, 512, 512);
     const drawingPngDataUrl = exportCanvas.toDataURL("image/png");
     const result = await api(`/api/rooms/${roomCode}/submit`, {
-      playerId, drawingPngBase64: drawingPngDataUrl, referencePngBase64: referencePngDataUrl
+      playerId, drawingPngBase64: drawingPngDataUrl
     });
     showNotice(`وصل رسمك (${result.received}/${result.total}). ننتظر بقية الرسومات ثم يبدأ التحكيم.`, gameNotice);
     roomStatus = "submitted";
