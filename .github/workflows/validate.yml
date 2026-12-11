@@ -26,5 +26,7 @@ jobs:
         run: python -m compileall -q scorer
       - name: Run visual metric tests
         run: PYTHONPATH=. pytest -q
+      - name: Check ranker CLI
+        run: PYTHONPATH=. python scorer/train_ranker.py --help
       - name: Validate Cloudflare Worker build
         run: npx wrangler deploy --dry-run
