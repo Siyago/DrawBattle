@@ -21,7 +21,7 @@ jobs:
       - name: Check JavaScript syntax
         run: npm run check
       - name: Install lightweight scorer test dependencies
-        run: pip install numpy opencv-python-headless fastapi pillow pydantic pytest
+        run: pip install numpy opencv-python-headless fastapi pillow pydantic pytest CairoSVG
       - name: Check Python syntax
         run: python -m compileall -q scorer
       - name: Run visual metric tests
