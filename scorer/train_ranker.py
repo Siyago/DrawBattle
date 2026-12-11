@@ -81,6 +81,11 @@ def main() -> None:
     test_y = np.concatenate([np.ones(len(test_x) // 2), np.zeros(len(test_x) // 2)])
     holdout_weights, holdout_bias = fit_pairwise(train_x, train_y)
     accuracy = float(np.mean((sigmoid(test_x @ holdout_weights + holdout_bias) >= 0.5) == test_y))
+    if accuracy < 0.65:
+        raise SystemExit(
+            f"Holdout pairwise accuracy {accuracy:.3f} is below the 0.65 release gate; "
+            "collect cleaner or more human comparisons before publishing a ranker."
+        )
 
     all_x = np.stack([diff for _, diff in pairs])
     all_x = np.concatenate([all_x, -all_x], axis=0)
