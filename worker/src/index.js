@@ -294,7 +294,12 @@ export class DrawRoom {
         const assetResponse = await this.env.ASSETS.fetch(new Request(`https://assets.internal/references/${room.referenceId}.svg`));
         if (!assetResponse.ok) throw new Error("reference asset unavailable");
         const referenceSvg = await assetResponse.text();
-        const referenceSvgBase64 = btoa(referenceSvg);
+        const referenceBytes = new TextEncoder().encode(referenceSvg);
+        let referenceBinary = "";
+        for (let offset = 0; offset < referenceBytes.length; offset += 0x8000) {
+          referenceBinary += String.fromCharCode(...referenceBytes.subarray(offset, offset + 0x8000));
+        }
+        const referenceSvgBase64 = btoa(referenceBinary);
         const response = await fetch(scorerUrl(this.env, "/rank"), {
           method: "POST",
           headers: { ...JSON_HEADERS, "X-API-Key": this.env.SCORER_API_KEY },
