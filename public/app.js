@@ -83,7 +83,7 @@ function drawContained(context, image, width, height) {
   context.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
 }
 async function setReferenceImage(referenceId) {
-  if (!/^[a-z]+$/.test(referenceId || "")) return;
+  if (!/^[a-z0-9]+$/.test(referenceId || "")) return;
   currentReferenceId = referenceId;
   const image = new Image();
   image.src = `/references/${referenceId}.svg`;
