@@ -14,3 +14,6 @@ class_name = "DrawRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DrawRoom"]
+
+[ai]
+binding = "AI"
