@@ -66,6 +66,6 @@ export async function rankWithWorkersAI(env, referenceSvg, submissions) {
     training_vectors: { reference: embeddings[0], drawings: Object.fromEntries(submissions.map((item, index) => [item.drawing_id, embeddings[index + 1]])) },
     ranking_calibrated: false,
     model: "EmbeddingGemma 2 (Workers AI)",
-    note: "ترتيب تشابه بصري آلي غير معاير بتفضيلات بشرية."
+    note: "النسبة مؤشر تشابه بصري مستقل مع الصورة الأصلية، وليست نسبة إتقان معايرة."
   };
 }
