@@ -5,6 +5,13 @@ export function validVector(vector) {
     vector.every(value => typeof value === "number" && Number.isFinite(value));
 }
 
+function normalize(vector) {
+  if (!validVector(vector)) throw new TypeError("Invalid embedding vector");
+  const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+  if (!Number.isFinite(norm) || norm === 0) throw new TypeError("Empty embedding vector");
+  return vector.map(value => value / norm);
+}
+
 export function validateModelInput(reference, drawings) {
   if (!validVector(reference) || !drawings || typeof drawings !== "object" || Array.isArray(drawings)) {
     throw new TypeError("Invalid reference or drawings");
@@ -20,9 +27,11 @@ export function validateModelInput(reference, drawings) {
 export function rankPairwise(model, reference, rows) {
   const weights = Array.isArray(model?.weights) && model.weights.length === DIMENSIONS &&
     model.weights.every(Number.isFinite) ? model.weights : Array(DIMENSIONS).fill(1);
+  const normalizedReference = normalize(reference);
   const ranked = rows.map(([drawing_id, vector]) => {
+    const normalizedDrawing = normalize(vector);
     let score = 0;
-    for (let i = 0; i < DIMENSIONS; i++) score += weights[i] * reference[i] * vector[i];
+    for (let i = 0; i < DIMENSIONS; i++) score += weights[i] * normalizedReference[i] * normalizedDrawing[i];
     return { drawing_id, raw_score: score };
   }).sort((a, b) => b.raw_score - a.raw_score);
   const min = Math.min(...ranked.map(item => item.raw_score));
@@ -41,10 +50,13 @@ export function updatePairwiseModel(model, reference, winner, loser) {
     model.weights.every(Number.isFinite) ? [...model.weights] : Array(DIMENSIONS).fill(1);
   const trainedCount = Number.isSafeInteger(model?.trained_count) && model.trained_count >= 0
     ? model.trained_count : 0;
+  const normalizedReference = normalize(reference);
+  const normalizedWinner = normalize(winner);
+  const normalizedLoser = normalize(loser);
   let margin = 0;
   const diff = new Array(DIMENSIONS);
   for (let i = 0; i < DIMENSIONS; i++) {
-    diff[i] = reference[i] * (winner[i] - loser[i]);
+    diff[i] = normalizedReference[i] * (normalizedWinner[i] - normalizedLoser[i]);
     margin += weights[i] * diff[i];
   }
   const probability = 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, margin))));
