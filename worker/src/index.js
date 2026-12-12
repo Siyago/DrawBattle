@@ -312,8 +312,8 @@ export class DrawRoom {
           server.send(JSON.stringify({ type: "error", message: "مضيف الغرفة فقط يقدر يبدأ الجولة." }));
           return;
         }
-        if (current.players.length < 3) {
-          server.send(JSON.stringify({ type: "error", message: "لازم يدخل 3 لاعبين على الأقل قبل بدء الجولة." }));
+        if (current.players.length < 2) {
+          server.send(JSON.stringify({ type: "error", message: "لازم يدخل لاعبان على الأقل قبل بدء الجولة." }));
           return;
         }
         current.status = "playing";
