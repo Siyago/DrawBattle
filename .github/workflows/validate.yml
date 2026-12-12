@@ -18,6 +18,8 @@ jobs:
           python-version: "3.12"
       - name: Install Wrangler
         run: npm install
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
       - name: Check JavaScript syntax
         run: npm run check
       - name: Install lightweight scorer test dependencies
