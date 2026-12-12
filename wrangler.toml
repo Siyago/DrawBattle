@@ -1,4 +1,4 @@
-name = "yafnan-draw-game"
+name = "game"
 main = "worker/src/index.js"
 compatibility_date = "2026-12-11"
 
@@ -14,3 +14,6 @@ class_name = "DrawRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DrawRoom"]
+
+[ai]
+binding = "AI"
