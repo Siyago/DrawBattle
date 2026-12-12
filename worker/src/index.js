@@ -1,3 +1,4 @@
+import { rankWithWorkersAI } from "./ai-judge.js";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const ROOM_DURATION = 90;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
@@ -311,43 +312,61 @@ export class DrawRoom {
     let result;
     if (submissions.length < 2) {
       result = { rankings: [], ranking_calibrated: false, error: "لم تصل رسومات كافية للتحكيم (يلزم رسمان على الأقل)." };
-    } else if (!this.env.SCORER_URL || !this.env.SCORER_API_KEY) {
-      result = { rankings: [], ranking_calibrated: false, error: "خدمة التحكيم غير مهيأة على الخادم." };
     } else {
       try {
         const assetResponse = await this.env.ASSETS.fetch(new Request(`https://assets.internal/references/${room.referenceId}.svg`));
         if (!assetResponse.ok) throw new Error("reference asset unavailable");
         const referenceSvg = await assetResponse.text();
-        const referenceBytes = new TextEncoder().encode(referenceSvg);
-        let referenceBinary = "";
-        for (let offset = 0; offset < referenceBytes.length; offset += 0x8000) {
-          referenceBinary += String.fromCharCode(...referenceBytes.subarray(offset, offset + 0x8000));
-        }
-        const referenceSvgBase64 = btoa(referenceBinary);
-        const response = await fetch(scorerUrl(this.env, "/rank"), {
-          method: "POST",
-          headers: { ...JSON_HEADERS, "X-API-Key": this.env.SCORER_API_KEY },
-          body: JSON.stringify({
-            reference_id: room.referenceId,
-            reference_svg_base64: referenceSvgBase64,
-            submissions
-          })
-        });
-        const payload = await response.json();
-        if (!response.ok) throw new Error(payload.detail || "scorer request failed");
         const names = new Map(room.players.map(player => [player.id, player.name]));
-        result = {
-          rankings: payload.rankings.map(item => ({
+
+        if (this.env.AI) {
+          try {
+            result = await rankWithWorkersAI(this.env, referenceSvg, submissions);
+          } catch (aiError) {
+            if (!this.env.SCORER_URL || !this.env.SCORER_API_KEY) throw aiError;
+            result = null;
+          }
+        }
+
+        if (!result) {
+          if (!this.env.SCORER_URL || !this.env.SCORER_API_KEY) {
+            throw new Error("No available judging engine");
+          }
+          const referenceBytes = new TextEncoder().encode(referenceSvg);
+          let referenceBinary = "";
+          for (let offset = 0; offset < referenceBytes.length; offset += 0x8000) {
+            referenceBinary += String.fromCharCode(...referenceBytes.subarray(offset, offset + 0x8000));
+          }
+          const response = await fetch(scorerUrl(this.env, "/rank"), {
+            method: "POST",
+            headers: { ...JSON_HEADERS, "X-API-Key": this.env.SCORER_API_KEY },
+            body: JSON.stringify({
+              reference_id: room.referenceId,
+              reference_svg_base64: btoa(referenceBinary),
+              submissions
+            })
+          });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.detail || "scorer request failed");
+          result = {
+            rankings: payload.rankings.map(item => ({
+              playerId: item.drawing_id,
+              name: names.get(item.drawing_id) || "لاعب",
+              rank: item.rank,
+              score: item.score,
+              features: item.features
+            })),
+            ranking_calibrated: Boolean(payload.ranking_calibrated),
+            model: payload.model,
+            note: payload.note
+          };
+        } else {
+          result.rankings = result.rankings.map(item => ({
+            ...item,
             playerId: item.drawing_id,
-            name: names.get(item.drawing_id) || "لاعب",
-            rank: item.rank,
-            score: item.score,
-            features: item.features
-          })),
-          ranking_calibrated: Boolean(payload.ranking_calibrated),
-          model: payload.model,
-          note: payload.note
-        };
+            name: names.get(item.drawing_id) || "لاعب"
+          }));
+        }
       } catch {
         result = { rankings: [], ranking_calibrated: false, error: "تعذر تشغيل التحكيم الآن. الرسومات محفوظة مؤقتًا حتى انتهاء صلاحية الغرفة." };
       }
