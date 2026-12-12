@@ -151,7 +151,7 @@ export class DrawRoom {
       if (data.error) return json({ error: data.error }, 400);
       const { reference, winner, loser, reference_id, voter_id } = data;
       if (![reference, winner, loser].every(vector => Array.isArray(vector) && vector.length === 512) || !reference_id || !voter_id) return json({ error: "بيانات التدريب غير صالحة." }, 400);
-      const model = await this.state.storage.get("pairwise_model") || { weights: Array(512).fill(1), trained_count: 0, rows: [] };
+      const model = await this.state.storage.get("pairwise_model") || { weights: Array(512).fill(1), trained_count: 0 };
       const diff = new Array(512);
       let margin = 0;
       for (let i = 0; i < 512; i++) {
@@ -164,9 +164,6 @@ export class DrawRoom {
         model.weights[i] = Math.max(-5, Math.min(5, model.weights[i] + rate * ((1 - probability) * diff[i] - 0.0005 * (model.weights[i] - 1))));
       }
       model.trained_count++;
-      model.rows ||= [];
-      model.rows.push({ reference_id: String(reference_id).slice(0, 100), voter_id: String(voter_id).slice(0, 80), diff, created_at: Date.now() });
-      if (model.rows.length > 5000) model.rows.splice(0, model.rows.length - 5000);
       await this.state.storage.put("pairwise_model", model);
       return json({ saved: true, trained_count: model.trained_count });
     }
