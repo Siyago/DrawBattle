@@ -5,6 +5,7 @@ let timerInterval = null, drawing = false, lastPoint = null;
 let started = false, finished = false, roomStatus = "waiting", submitting = false;
 let currentReferenceId = null, currentResult = null;
 let undoStack = [];
+let activeTool = "brush";
 function formatClock(seconds) {
   const value = Math.max(0, Number(seconds) || 0);
   return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
@@ -117,6 +118,7 @@ async function setReferenceImage(referenceId) {
 async function beginTimer(duration, startedAt, referenceId) {
   if (started) return;
   roomStatus = "playing"; started = true;
+  $("roundDuration").disabled = true;
   $("startRound").disabled = true; $("finishRound").disabled = false;
   try { await setReferenceImage(referenceId); }
   catch { showNotice("تعذر تحميل الصورة المرجعية. أعد تحميل الصفحة.", gameNotice); }
@@ -126,7 +128,10 @@ async function beginTimer(duration, startedAt, referenceId) {
     $("timer").textContent = `${String(Math.floor(remaining / 60)).padStart(2,"0")}:${String(remaining % 60).padStart(2,"0")}`;
     if (!remaining) {
       clearInterval(timerInterval);
-      if (!finished) submitDrawing();
+      if (!finished) {
+        showNotice("انتهى الوقت، جاري إرسال الرسم تلقائيًا…", gameNotice);
+        submitDrawing();
+      }
     }
   };
   tick(); timerInterval = setInterval(tick, 250);
@@ -227,12 +232,18 @@ function resizeCanvas() {
   const ratio = window.devicePixelRatio || 1;
   canvas.width = Math.max(1, Math.floor(rect.width * ratio)); canvas.height = Math.max(1, Math.floor(rect.height * ratio));
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  undoStack = [];
+  $("undoStroke").disabled = true;
   if (old.width && old.height) ctx.drawImage(old, 0, 0, old.width, old.height, 0, 0, rect.width, rect.height);
 }
 new ResizeObserver(resizeCanvas).observe(canvas);
 function pointFrom(event) { const rect = canvas.getBoundingClientRect(); return { x: event.clientX - rect.left, y: event.clientY - rect.top }; }
 function paintLine(a, b, color, width) {
-  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.globalCompositeOperation = activeTool === "eraser" ? "destination-out" : "source-over";
+  ctx.strokeStyle = color;
+  ctx.lineWidth = activeTool === "eraser" ? Math.max(width, 18) : width;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.globalCompositeOperation = "source-over";
 }
 canvas.addEventListener("pointerdown", event => {
   if (!started || finished) return;
@@ -248,6 +259,12 @@ canvas.addEventListener("pointermove", event => {
 });
 function stopDrawing() { drawing = false; lastPoint = null; }
 canvas.addEventListener("pointerup", stopDrawing); canvas.addEventListener("pointercancel", stopDrawing);
+$("eraserTool").addEventListener("click", () => {
+  activeTool = activeTool === "eraser" ? "brush" : "eraser";
+  $("eraserTool").classList.toggle("tool-active", activeTool === "eraser");
+  $("eraserTool").setAttribute("aria-pressed", String(activeTool === "eraser"));
+  $("eraserTool").textContent = activeTool === "eraser" ? "ممحاة مفعّلة" : "ممحاة";
+});
 $("undoStroke").addEventListener("click", () => {
   if (!started || finished || !undoStack.length) return;
   const previous = undoStack.pop();
