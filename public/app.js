@@ -6,6 +6,7 @@ let started = false, finished = false, roomStatus = "waiting", submitting = fals
 let currentReferenceId = null, currentResult = null;
 let undoStack = [];
 let activeTool = "brush";
+let desiredDuration = 90;
 function formatClock(seconds) {
   const value = Math.max(0, Number(seconds) || 0);
   return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
@@ -49,7 +50,14 @@ function connectSocket() {
     const message = JSON.parse(event.data);
     if (message.type === "connected") {
       playerId = message.playerId; hostId = message.hostId; roomStatus = message.status || "waiting"; currentReferenceId = message.referenceId || currentReferenceId;
-      $("roundDuration").value = String(message.duration || 90);
+      const serverDuration = Number(message.duration || 90);
+      if (playerId === hostId && roomStatus === "waiting" && desiredDuration !== serverDuration) {
+        $("roundDuration").value = String(desiredDuration);
+        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "set-duration", duration: desiredDuration }));
+      } else {
+        desiredDuration = serverDuration;
+        $("roundDuration").value = String(serverDuration);
+      }
       $("roundDuration").disabled = playerId !== hostId || roomStatus !== "waiting";
       $("timer").textContent = formatClock(message.duration || 90);
       renderPlayers(message.players || []);
@@ -59,6 +67,7 @@ function connectSocket() {
     }
     if (message.type === "players") renderPlayers(message.players);
     if (message.type === "duration") {
+      desiredDuration = Number(message.duration);
       $("roundDuration").value = String(message.duration);
       $("timer").textContent = formatClock(message.duration);
       showNotice("تم تحديث مدة الجولة إلى " + formatClock(message.duration) + ".", gameNotice);
@@ -91,6 +100,7 @@ $("startRound").addEventListener("click", () => {
 $("finishRound").addEventListener("click", submitDrawing);
 $("roundDuration").addEventListener("change", () => {
   const duration = Number($("roundDuration").value);
+  desiredDuration = duration;
   if (playerId !== hostId || roomStatus !== "waiting" || ![90, 120, 180].includes(duration)) return;
   if (socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ type: "set-duration", duration }));
