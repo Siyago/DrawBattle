@@ -406,18 +406,18 @@ export class DrawRoom {
             });
             if (trained.ok) {
               const learned = await trained.json();
-              result.rankings = learned.rankings;
-              result.ranking_calibrated = false;
+              // Human pairwise feedback is retained for future model improvement,
+              // but it must never replace the absolute reference-similarity scores.
               result.training_samples = learned.trained_count;
-              result.model = "Yafnan Pairwise Ranker (512-d)";
-              result.note = learned.trained_count > 0 ? `نموذج ترتيب خاص يتعلم من ${learned.trained_count} مقارنة بشرية؛ لم يجتز اختبار معايرة مستقلًا بعد.` : "النموذج الخاص يبدأ بالتشابه البصري ويتعلم من تقييمات اللاعبين.";
+              result.ranking_calibrated = false;
+              result.note = "النتيجة مؤشر تشابه بصري مستقل مع الصورة الأصلية، وليست نسبة إتقان معايرة.";
             }
             delete result.training_vectors;
           }
           result.rankings = result.rankings.map(item => ({
             ...item,
-            playerId: item.drawing_id,
-            name: names.get(item.drawing_id) || "لاعب"
+            playerId: item.playerId || item.drawing_id,
+            name: item.name || names.get(item.drawing_id) || "لاعب"
           }));
         }
       } catch {
