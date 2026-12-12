@@ -56,9 +56,14 @@ export async function rankWithWorkersAI(env, referenceSvg, submissions) {
   }]);
 
   const response = await env.AI.run(MODEL, { messages, dimensions: DIMENSIONS });
+  const embeddings = response?.data?.map(item => item?.embedding);
   const rankings = rankEmbeddings(submissions, response?.data);
+  if (!Array.isArray(embeddings) || embeddings.length !== submissions.length + 1 || embeddings.some(vector => !Array.isArray(vector) || vector.length !== DIMENSIONS)) {
+    throw new Error("Workers AI returned invalid embedding vectors");
+  }
   return {
     rankings,
+    training_vectors: { reference: embeddings[0], drawings: Object.fromEntries(submissions.map((item, index) => [item.drawing_id, embeddings[index + 1]])) },
     ranking_calibrated: false,
     model: "EmbeddingGemma 2 (Workers AI)",
     note: "ترتيب تشابه بصري آلي غير معاير بتفضيلات بشرية."
