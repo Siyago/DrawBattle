@@ -29,9 +29,9 @@ function renderPlayers(players) {
     chip.textContent = player.name + (player.id === hostId ? " · المضيف" : "");
     return chip;
   }));
-  $("startRound").disabled = playerId !== hostId || roomStatus !== "waiting" || players.length < 3;
+  $("startRound").disabled = playerId !== hostId || roomStatus !== "waiting" || players.length < 2;
   if (playerId === hostId && roomStatus === "waiting") {
-    showNotice(players.length < 3 ? "بانتظار " + (3 - players.length) + " لاعب/لاعبين لبدء الجولة." : "اكتمل الحد الأدنى. تقدر تبدأ الجولة.", gameNotice);
+    showNotice(players.length < 3 ? "بانتظار لاعب واحد لبدء الجولة." : "اكتمل الحد الأدنى. تقدر تبدأ الجولة.", gameNotice);
   }
 }
 function connectSocket() {
