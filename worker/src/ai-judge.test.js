@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cosineSimilarity, rankWithWorkersAI } from "./ai-judge.js";
+import { cosineSimilarity, rankEmbeddings } from "./similarity.js";
 
 test("cosineSimilarity returns expected similarity", () => {
   assert.equal(cosineSimilarity([1, 0], [1, 0]), 1);
@@ -13,29 +13,20 @@ test("cosineSimilarity rejects mismatched and invalid vectors", () => {
   assert.throws(() => cosineSimilarity([NaN], [1]), /Non-finite/);
 });
 
-test("rankWithWorkersAI ranks drawings by reference embedding similarity", async () => {
+test("rankEmbeddings orders drawings by similarity to the reference", () => {
   const reference = Array(512).fill(0); reference[0] = 1;
   const close = Array(512).fill(0); close[0] = 1;
   const distant = Array(512).fill(0); distant[1] = 1;
-  let calledModel, calledInput;
-  const env = {
-    AI: {
-      async run(model, input) {
-        calledModel = model; calledInput = input;
-        return { data: [reference, close, distant].map(embedding => ({ embedding })) };
-      }
-    }
-  };
-  const result = await rankWithWorkersAI(env, '<svg xmlns="http://www.w3.org/2000/svg"></svg>', [
-    { drawing_id: "p1", drawing_png_base64: "AAAA" },
-    { drawing_id: "p2", drawing_png_base64: "BBBB" }
-  ]);
-  assert.equal(calledModel, "@cf/google/embeddinggemma-2");
-  assert.equal(calledInput.dimensions, 512);
-  assert.equal(calledInput.messages.length, 3);
-  assert.match(calledInput.messages[0][0].content[0].image_url.url, /^data:image\/svg\+xml;base64,/);
-  assert.deepEqual(result.rankings.map(item => item.drawing_id), ["p1", "p2"]);
-  assert.equal(result.rankings[0].rank, 1);
-  assert.equal(result.rankings[0].score, 100);
-  assert.equal(result.ranking_calibrated, false);
+  const result = rankEmbeddings(
+    [{ drawing_id: "p1" }, { drawing_id: "p2" }],
+    [reference, close, distant].map(embedding => ({ embedding }))
+  );
+  assert.deepEqual(result.map(item => item.drawing_id), ["p1", "p2"]);
+  assert.equal(result[0].rank, 1);
+  assert.equal(result[0].score, 100);
+  assert.equal(result[1].score, 0);
+});
+
+test("rankEmbeddings rejects incomplete model responses", () => {
+  assert.throws(() => rankEmbeddings([{ drawing_id: "p1" }, { drawing_id: "p2" }], []), /Unexpected/);
 });
