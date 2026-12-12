@@ -2,7 +2,7 @@ name: Validate
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/round-judging]
   pull_request:
 
 jobs:
@@ -18,10 +18,12 @@ jobs:
           python-version: "3.12"
       - name: Install Wrangler
         run: npm install
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
       - name: Check JavaScript syntax
         run: npm run check
       - name: Install lightweight scorer test dependencies
-        run: pip install numpy opencv-python-headless fastapi pillow pydantic pytest
+        run: pip install numpy opencv-python-headless fastapi pillow pydantic pytest CairoSVG
       - name: Check Python syntax
         run: python -m compileall -q scorer
       - name: Run visual metric tests

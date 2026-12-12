@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import csv
+import threading
 import json
 import os
 import secrets
@@ -26,6 +28,8 @@ MODEL_ID = os.getenv("VISION_MODEL_ID", "facebook/dinov2-small")
 RANKER_PATH = Path(os.getenv("RANKER_PATH", "scorer/models/ranker.json"))
 SCORER_API_KEY = os.getenv("SCORER_API_KEY", "")
 APP_ENV = os.getenv("APP_ENV", "development").lower()
+TRAINING_DATA_DIR = Path(os.getenv("TRAINING_DATA_DIR", "scorer/dataset/collected"))
+DATASET_LOCK = threading.Lock()
 if APP_ENV == "production" and not SCORER_API_KEY:
     raise RuntimeError("SCORER_API_KEY is required in production.")
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
@@ -74,15 +78,9 @@ class DrawingSubmission(BaseModel):
 
 class RankRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    reference_png_base64: str = Field(min_length=32, max_length=6_000_000)
+    reference_id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+    reference_svg_base64: str = Field(min_length=32, max_length=1_500_000)
     submissions: list[DrawingSubmission] = Field(min_length=2, max_length=4)
-
-    @field_validator("reference_png_base64")
-    @classmethod
-    def validate_base64_shape(cls, value: str) -> str:
-        if value.startswith("data:"):
-            value = value.split(",", 1)[-1]
-        return value
 
     @field_validator("submissions")
     @classmethod
@@ -91,6 +89,33 @@ class RankRequest(BaseModel):
         if len(ids) != len(set(ids)):
             raise ValueError("drawing_id values must be unique")
         return value
+
+
+class PreferenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reference_id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+    winner_id: str = Field(min_length=1, max_length=80)
+    loser_id: str = Field(min_length=1, max_length=80)
+    voter_id: str = Field(min_length=1, max_length=80)
+
+
+def append_csv_row(path: Path, fields: list[str], row: dict[str, Any]) -> None:
+    TRAINING_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with DATASET_LOCK:
+        exists = path.exists()
+        with path.open("a", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            if not exists:
+                writer.writeheader()
+            writer.writerow(row)
+
+
+def stored_drawing_keys() -> set[tuple[str, str]]:
+    path = TRAINING_DATA_DIR / "drawings.csv"
+    if not path.exists():
+        return set()
+    with path.open(newline="", encoding="utf-8") as handle:
+        return {(row["reference_id"], row["drawing_id"]) for row in csv.DictReader(handle)}
 
 
 @lru_cache(maxsize=1)
@@ -124,6 +149,22 @@ def decode_image(encoded: str) -> np.ndarray:
             status_code=400,
             detail="الصورة غير صالحة أو حجمها/أبعادها خارج الحدود.",
         ) from exc
+
+
+def decode_reference_svg(encoded: str) -> np.ndarray:
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+        if not raw or len(raw) > 1_000_000:
+            raise ValueError("reference size")
+        import cairosvg
+
+        png = cairosvg.svg2png(bytestring=raw, output_width=512, output_height=512)
+        image = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError("reference decode")
+        return image
+    except (ValueError, binascii.Error, cv2.error, OSError) as exc:
+        raise HTTPException(status_code=400, detail="الصورة المرجعية غير صالحة.") from exc
 
 
 def foreground_mask(image: np.ndarray) -> np.ndarray:
@@ -331,7 +372,7 @@ def score(payload: ScoreRequest, x_api_key: str | None = Header(default=None)):
 @app.post("/rank")
 def rank(payload: RankRequest, x_api_key: str | None = Header(default=None)):
     require_api_key(x_api_key)
-    reference = decode_image(payload.reference_png_base64)
+    reference = decode_reference_svg(payload.reference_svg_base64)
     try:
         reference_embedding = semantic_embedding(reference)
         results = []
@@ -341,6 +382,11 @@ def rank(payload: RankRequest, x_api_key: str | None = Header(default=None)):
             features = calculate_features(reference, drawing, reference_embedding)
             result = public_result(features, calibrated)
             result["drawing_id"] = submission.drawing_id
+            append_csv_row(
+                TRAINING_DATA_DIR / "drawings.csv",
+                ["reference_id", "drawing_id", *FEATURES],
+                {"reference_id": payload.reference_id, "drawing_id": submission.drawing_id, **features},
+            )
             results.append(result)
     except (OSError, RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=503, detail="تعذر تشغيل نموذج الرؤية حاليًا.") from exc
@@ -357,3 +403,34 @@ def rank(payload: RankRequest, x_api_key: str | None = Header(default=None)):
             "هذا ترتيب آلي أولي متعدد الإشارات، وليس ترتيبًا معايرًا بتقييمات بشرية."
         ),
     }
+
+@app.post("/feedback")
+def feedback(payload: PreferenceRequest, x_api_key: str | None = Header(default=None)):
+    require_api_key(x_api_key)
+    if payload.winner_id == payload.loser_id:
+        raise HTTPException(status_code=400, detail="لا يمكن مقارنة الرسمة بنفسها.")
+    keys = stored_drawing_keys()
+    winner = (payload.reference_id, payload.winner_id)
+    loser = (payload.reference_id, payload.loser_id)
+    if winner not in keys or loser not in keys:
+        raise HTTPException(status_code=404, detail="الرسومات المقارنة غير موجودة في مجموعة التدريب.")
+    path = TRAINING_DATA_DIR / "preferences.csv"
+    fields = ["reference_id", "winner_id", "loser_id", "voter_id"]
+    with DATASET_LOCK:
+        existing = set()
+        if path.exists():
+            with path.open(newline="", encoding="utf-8") as handle:
+                existing = {
+                    (row["reference_id"], row["winner_id"], row["loser_id"], row["voter_id"])
+                    for row in csv.DictReader(handle)
+                }
+        key = (payload.reference_id, payload.winner_id, payload.loser_id, payload.voter_id)
+        if key in existing:
+            return {"accepted": True, "duplicate": True}
+        exists = path.exists()
+        with path.open("a", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            if not exists:
+                writer.writeheader()
+            writer.writerow(dict(zip(fields, key)))
+    return {"accepted": True, "duplicate": False}

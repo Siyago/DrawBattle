@@ -6,9 +6,13 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "node --check worker/src/index.js && node --check public/app.js"
+    "check": "node --check worker/src/index.js && node --check worker/src/ai-judge.js && node --check public/app.js && npm run test:worker",
+    "test:worker": "node --test worker/src/*.test.js"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2"
   }
 }
