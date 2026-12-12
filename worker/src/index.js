@@ -2,6 +2,8 @@ import { rankWithWorkersAI } from "./ai-judge.js";
 import { validateModelInput, rankPairwise, updatePairwiseModel } from "./pairwise.js";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const ROOM_DURATION = 90;
+const ALLOWED_DURATIONS = new Set([90, 120, 180]);
+const TIMER_SUBMISSION_GRACE_MS = 8_000;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGE_BASE64 = 5_592_408;
@@ -307,6 +309,21 @@ export class DrawRoom {
       if (!message || typeof message !== "object" || Array.isArray(message)) return;
       const current = await this.loadRoom();
       if (!current || current.expiresAt <= Date.now()) return;
+      if (message.type === "set-duration") {
+        if (playerId !== current.hostId || current.status !== "waiting") {
+          server.send(JSON.stringify({ type: "error", message: "مضيف الغرفة فقط يقدر يغيّر مدة الجولة قبل بدايتها." }));
+          return;
+        }
+        const duration = Number(message.duration);
+        if (!ALLOWED_DURATIONS.has(duration)) {
+          server.send(JSON.stringify({ type: "error", message: "مدة الجولة غير صالحة." }));
+          return;
+        }
+        current.duration = duration;
+        await this.state.storage.put("room", current);
+        this.broadcast({ type: "duration", duration });
+        return;
+      }
       if (message.type === "start") {
         if (playerId !== current.hostId || current.status !== "waiting") {
           server.send(JSON.stringify({ type: "error", message: "مضيف الغرفة فقط يقدر يبدأ الجولة." }));
@@ -323,7 +340,7 @@ export class DrawRoom {
         current.result = null;
         current.expiresAt = current.startedAt + current.duration * 1000 + 30 * 60 * 1000;
         await this.state.storage.put("room", current);
-        await this.state.storage.setAlarm(current.startedAt + current.duration * 1000);
+        await this.state.storage.setAlarm(current.startedAt + current.duration * 1000 + TIMER_SUBMISSION_GRACE_MS);
         this.broadcast({ type: "started", duration: current.duration, startedAt: current.startedAt, referenceId: current.referenceId });
         return;
       }
