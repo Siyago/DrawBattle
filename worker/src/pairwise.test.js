@@ -21,6 +21,13 @@ test("validateModelInput requires two to four finite drawing vectors", () => {
   assert.equal(validateModelInput(vector(0), { a: vector(0), b: vector(1) }).length, 2);
 });
 
+test("rankPairwise is invariant to embedding magnitude", () => {
+  const reference = vector(0, 5);
+  const result = rankPairwise({ weights: Array(DIMENSIONS).fill(1) }, reference,
+    [["near", vector(0, 2)], ["far", vector(1, 100)]]);
+  assert.deepEqual(result.map(item => item.drawing_id), ["near", "far"]);
+});
+
 test("rankPairwise orders drawings using persisted weights", () => {
   const rows = [["near", vector(0)], ["far", vector(1)]];
   const result = rankPairwise({ weights: Array(DIMENSIONS).fill(1), trained_count: 0 }, vector(0), rows);
@@ -41,6 +48,7 @@ test("updatePairwiseModel learns in favor of the human-selected winner", () => {
 
 test("updatePairwiseModel rejects invalid vectors and bounds weights", () => {
   assert.throws(() => updatePairwiseModel({}, vector(0), [1], vector(1)), /Invalid training/);
+  assert.throws(() => updatePairwiseModel({}, Array(DIMENSIONS).fill(0), vector(0), vector(1)), /Empty embedding/);
   const result = updatePairwiseModel({ weights: Array(DIMENSIONS).fill(99), trained_count: 0 },
     vector(0), vector(0), vector(1));
   assert.ok(result.weights.every(value => value <= 5 && value >= -5));
