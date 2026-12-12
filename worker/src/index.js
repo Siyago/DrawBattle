@@ -423,9 +423,10 @@ export class DrawRoom {
             if (trained.ok) {
               const learned = await trained.json();
               result.rankings = learned.rankings;
-              result.ranking_calibrated = learned.trained_count > 0;
+              result.ranking_calibrated = false;
+              result.training_samples = learned.trained_count;
               result.model = "Yafnan Pairwise Ranker (512-d)";
-              result.note = learned.trained_count > 0 ? "ترتيب يستخدم نموذجًا خاصًا يتعلم من تقييمات اللاعبين." : "النموذج الخاص يبدأ بالتشابه البصري ويتعلم من تقييمات اللاعبين.";
+              result.note = learned.trained_count > 0 ? `نموذج ترتيب خاص يتعلم من ${learned.trained_count} مقارنة بشرية؛ لم يجتز اختبار معايرة مستقلًا بعد.` : "النموذج الخاص يبدأ بالتشابه البصري ويتعلم من تقييمات اللاعبين.";
             }
             delete result.training_vectors;
           }
