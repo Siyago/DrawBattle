@@ -8,3 +8,5 @@
 .duration-picker select:focus{border-color:#a78bfa}
 .duration-picker select:disabled{opacity:.65}
 #undoStroke:disabled{opacity:.4;cursor:not-allowed}
+
+.tools .tool-active{background:#a78bfa;color:#1b1530;border:1px solid #c4b5fd}
