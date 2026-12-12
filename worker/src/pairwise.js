@@ -21,6 +21,8 @@ export function validateModelInput(reference, drawings) {
       rows.some(([id, vector]) => !id || !validVector(vector))) {
     throw new TypeError("Invalid drawing vectors");
   }
+  normalize(reference);
+  for (const [, vector] of rows) normalize(vector);
   return rows;
 }
 
