@@ -4,6 +4,11 @@ let roomCode = null, playerId = null, hostId = null, socket = null;
 let timerInterval = null, drawing = false, lastPoint = null;
 let started = false, finished = false, roomStatus = "waiting", submitting = false;
 let currentReferenceId = null, currentResult = null;
+let undoStack = [];
+function formatClock(seconds) {
+  const value = Math.max(0, Number(seconds) || 0);
+  return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+}
 
 function playerName() { return $("playerName").value.trim(); }
 function showNotice(message, target = notice) { target.textContent = message || ""; }
@@ -30,6 +35,7 @@ function renderPlayers(players) {
     return chip;
   }));
   $("startRound").disabled = playerId !== hostId || roomStatus !== "waiting" || players.length < 2;
+  $("roundDuration").disabled = playerId !== hostId || roomStatus !== "waiting";
   if (playerId === hostId && roomStatus === "waiting") {
     showNotice(players.length < 2 ? "بانتظار لاعب واحد لبدء الجولة." : "اكتمل الحد الأدنى. تقدر تبدأ الجولة.", gameNotice);
   }
@@ -42,12 +48,20 @@ function connectSocket() {
     const message = JSON.parse(event.data);
     if (message.type === "connected") {
       playerId = message.playerId; hostId = message.hostId; roomStatus = message.status || "waiting"; currentReferenceId = message.referenceId || currentReferenceId;
+      $("roundDuration").value = String(message.duration || 90);
+      $("roundDuration").disabled = playerId !== hostId || roomStatus !== "waiting";
+      $("timer").textContent = formatClock(message.duration || 90);
       renderPlayers(message.players || []);
       $("startRound").classList.toggle("hidden", playerId !== hostId);
       if (message.status === "playing" && message.startedAt) beginTimer(message.duration, message.startedAt, message.referenceId);
       if (message.resultReady) loadResults();
     }
     if (message.type === "players") renderPlayers(message.players);
+    if (message.type === "duration") {
+      $("roundDuration").value = String(message.duration);
+      $("timer").textContent = formatClock(message.duration);
+      showNotice("تم تحديث مدة الجولة إلى " + formatClock(message.duration) + ".", gameNotice);
+    }
     if (message.type === "started") beginTimer(message.duration, message.startedAt, message.referenceId);
     if (message.type === "player-finished") showNotice(`وصلت رسومات ${message.finishedCount} من ${message.totalPlayers}.`, gameNotice);
     if (message.type === "round-results") showResults(message.result);
@@ -74,6 +88,13 @@ $("startRound").addEventListener("click", () => {
   if (playerId === hostId && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "start" }));
 });
 $("finishRound").addEventListener("click", submitDrawing);
+$("roundDuration").addEventListener("change", () => {
+  const duration = Number($("roundDuration").value);
+  if (playerId !== hostId || roomStatus !== "waiting" || ![90, 120, 180].includes(duration)) return;
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "set-duration", duration }));
+  }
+});
 
 function drawContained(context, image, width, height) {
   context.fillStyle = "#ffffff"; context.fillRect(0, 0, width, height);
@@ -215,7 +236,11 @@ function paintLine(a, b, color, width) {
 }
 canvas.addEventListener("pointerdown", event => {
   if (!started || finished) return;
-  drawing = true; lastPoint = pointFrom(event); canvas.setPointerCapture(event.pointerId);
+  drawing = true;
+  if (undoStack.length >= 100) undoStack.shift();
+  undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+  $("undoStroke").disabled = false;
+  lastPoint = pointFrom(event); canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener("pointermove", event => {
   if (!drawing || !lastPoint || finished) return;
@@ -223,4 +248,15 @@ canvas.addEventListener("pointermove", event => {
 });
 function stopDrawing() { drawing = false; lastPoint = null; }
 canvas.addEventListener("pointerup", stopDrawing); canvas.addEventListener("pointercancel", stopDrawing);
-$("clearBoard").addEventListener("click", () => { if (started && !finished) ctx.clearRect(0, 0, canvas.width, canvas.height); });
+$("undoStroke").addEventListener("click", () => {
+  if (!started || finished || !undoStack.length) return;
+  const previous = undoStack.pop();
+  ctx.putImageData(previous, 0, 0);
+  $("undoStroke").disabled = undoStack.length === 0;
+});
+$("clearBoard").addEventListener("click", () => {
+  if (!started || finished) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  undoStack = [];
+  $("undoStroke").disabled = true;
+});
