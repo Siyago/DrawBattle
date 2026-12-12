@@ -13,9 +13,13 @@ test("scores measure each drawing against the reference, not against other playe
   const near = vector(0);
   const far = vector(1);
 
-  const alone = rankEmbeddings([{ drawing_id: "near" }], [
+  const alone = rankEmbeddings([
+    { drawing_id: "near" },
+    { drawing_id: "far" }
+  ], [
     { embedding: reference },
-    { embedding: near }
+    { embedding: near },
+    { embedding: far }
   ]);
   const inGroup = rankEmbeddings([
     { drawing_id: "near" },
