@@ -31,7 +31,7 @@ function renderPlayers(players) {
   }));
   $("startRound").disabled = playerId !== hostId || roomStatus !== "waiting" || players.length < 2;
   if (playerId === hostId && roomStatus === "waiting") {
-    showNotice(players.length < 3 ? "بانتظار لاعب واحد لبدء الجولة." : "اكتمل الحد الأدنى. تقدر تبدأ الجولة.", gameNotice);
+    showNotice(players.length < 2 ? "بانتظار لاعب واحد لبدء الجولة." : "اكتمل الحد الأدنى. تقدر تبدأ الجولة.", gameNotice);
   }
 }
 function connectSocket() {
