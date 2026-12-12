@@ -151,7 +151,7 @@ async function showResults(result) {
   if (rankings.length) {
     const note = document.createElement("p");
     note.className = "judge-note";
-    note.textContent = result.ranking_calibrated ? "الترتيب يستخدم نموذجًا تمت معايرته بتفضيلات بشرية." : "هذا ترتيب آلي أولي، ولم تتم معايرته بعد بتفضيلات بشرية.";
+    note.textContent = result.note || (result.ranking_calibrated ? "الترتيب يستخدم نموذجًا تمت معايرته بتفضيلات بشرية." : "النسبة مؤشر تشابه آلي مع الصورة الأصلية، وليست نسبة إتقان معايرة.");
     $("resultList").append(note);
     let gallery = [];
     try {
@@ -165,7 +165,7 @@ async function showResults(result) {
       const info = document.createElement("div"); info.className = "result-info";
       const place = document.createElement("strong"); place.textContent = item.rank === 1 ? "🏆 المركز الأول" : `المركز ${item.rank}`;
       const name = document.createElement("span"); name.textContent = item.name;
-      const score = document.createElement("small"); score.textContent = `النتيجة: ${item.score} / 100`;
+      const score = document.createElement("small"); score.textContent = `التشابه مع الصورة الأصلية: ${item.score}%`;
       info.append(place, name, score); card.append(image, info); $("resultList").append(card);
     }
     renderHumanComparisons(rankings);
