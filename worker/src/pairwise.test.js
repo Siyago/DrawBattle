@@ -31,7 +31,8 @@ test("rankPairwise orders drawings using persisted weights", () => {
 
 test("updatePairwiseModel learns in favor of the human-selected winner", () => {
   const model = { weights: Array(DIMENSIONS).fill(1), trained_count: 0 };
-  const updated = updatePairwiseModel(model, vector(0), vector(0), vector(1));
+  const reference = vector(0); reference[1] = 1;
+  const updated = updatePairwiseModel(model, reference, vector(0), vector(1));
   assert.ok(updated.weights[0] > model.weights[0]);
   assert.ok(updated.weights[1] < model.weights[1]);
   assert.equal(updated.trained_count, 1);
