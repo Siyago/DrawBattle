@@ -2,7 +2,7 @@ name: Validate
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/round-judging]
   pull_request:
 
 jobs:
